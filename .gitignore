@@ -1,0 +1,39 @@
+# 依赖和构建产物
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.local
+
+# 安卓打包产物和签名文件（android 目录本身以后要提交）
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# 环境变量和密钥
+.env
+.env.*
+!.env.example
+
+# 编辑器和系统文件
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# 测试用的真实小说（有版权，只放本机）
+tests/private/
+
+# 工具产生的临时文件
+.playwright-mcp/
+.claude/settings.local.json
+
+# 需求、设计、计划文档（只放本机，不进仓库）
+docs/superpowers/
