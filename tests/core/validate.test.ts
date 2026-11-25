@@ -130,4 +130,12 @@ describe('validateResult', () => {
     ]).flat()
     expect(validateResult(splitUnits(text), { characters: [], messages }, ['陈默'])).toEqual({ ok: true })
   })
+
+  it('改得只剩标点的不行（原文本来就只有标点的除外）', () => {
+    const r = validateResult(splitUnits('陈默点了点头。'), { characters: [], messages: [{ u: [1], k: 'n', t: '。' }] }, [])
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.reason).toContain('只剩标点')
+    expect(validateResult(splitUnits('＊＊＊'), { characters: [], messages: [{ u: [1], k: 'n', t: '＊ ＊ ＊' }] }, []).ok).toBe(true)
+  })
 })

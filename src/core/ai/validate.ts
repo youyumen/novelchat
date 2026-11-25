@@ -90,6 +90,12 @@ export function validateResult(units: Unit[], result: AiResult, knownNames: stri
     pieces.push({ msgIndex: i, ids: m.u, text: m.t })
     if (m.a !== undefined) pieces.push({ msgIndex: i, ids: m.a, text: m.at })
   })
+  const textOf = (ids: number[]) => ids.map((id) => byId.get(id)!.text).join('')
+  for (const p of pieces) {
+    if (p.text !== undefined && stripPunct(p.text) === '' && stripPunct(textOf(p.ids)) !== '') {
+      return fail(`第 ${p.msgIndex + 1} 条改得只剩标点了`)
+    }
+  }
   const parent = new Map<number, number>()
   const find = (x: number): number => {
     const p = parent.get(x)
@@ -110,7 +116,6 @@ export function validateResult(units: Unit[], result: AiResult, knownNames: stri
     const root = find(p.ids[0]!)
     groups.set(root, [...(groups.get(root) ?? []), p])
   }
-  const textOf = (ids: number[]) => ids.map((id) => byId.get(id)!.text).join('')
   for (const group of groups.values()) {
     const ids = [...new Set(group.flatMap((p) => p.ids))].sort((a, b) => a - b)
     group.sort((a, b) => a.msgIndex - b.msgIndex || a.ids[0]! - b.ids[0]!)
