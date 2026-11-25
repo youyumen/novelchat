@@ -94,6 +94,34 @@ describe('validateResult', () => {
     expect(reasonOf(validateResult(u, r, ['陈默']))).toContain('加了字或换了字')
   })
 
+  it('引号里的字不能删', () => {
+    const r = example()
+    r.messages[5]!.t = '我怕。'
+    expect(reasonOf(validateResult(units, r, known))).toContain('不能删字')
+  })
+
+  it('引号块和提示语合成一条时，引号里的字也不能少', () => {
+    const merged = (t: string): AiResult => {
+      const r = example()
+      r.messages.splice(2, 2, { u: [4, 5, 6], k: 'd', s: '陈默', t })
+      return r
+    }
+    expect(validateResult(units, merged('走吧，天黑了。'), known)).toEqual({ ok: true })
+    expect(reasonOf(validateResult(units, merged('天黑了。'), known))).toContain('不能删字')
+  })
+
+  it('只有标点的小块可以直接删掉', () => {
+    const u = splitUnits('他走了。\n＊＊＊\n第二天早上，天晴了。')
+    const r: AiResult = { characters: [], messages: [{ u: [1], k: 'n' }, { u: [3], k: 'n' }] }
+    expect(validateResult(u, r, [])).toEqual({ ok: true })
+  })
+
+  it('不同段的引号不算挨着', () => {
+    const u = splitUnits('“走吧。”\n第二天。')
+    const r: AiResult = { characters: [], messages: [{ u: [1], k: 'd', s: '陈默' }] }
+    expect(reasonOf(validateResult(u, r, ['陈默']))).toContain('不挨着对白')
+  })
+
   it('对话很密、提示语很多的章节不会被误拦', () => {
     const text = Array.from({ length: 30 }, (_, i) => `“第${i}句，”陈默说，“好。”`).join('\n')
     const messages: AiMessage[] = Array.from({ length: 30 }, (_, i) => [

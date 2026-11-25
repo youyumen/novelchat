@@ -78,6 +78,7 @@ export function validateResult(units: Unit[], result: AiResult, knownNames: stri
   for (const u of units) {
     if (used.has(u.id)) continue
     if (u.quoted) return fail(`对白小块 ${u.id} 被删掉了`)
+    if (stripPunct(u.text) === '') continue // 只有标点的小块（比如 ＊＊＊）删掉不丢内容
     if (stripPunct(u.text).length > MAX_DELETE) return fail(`小块 ${u.id} 太长，不能整块删掉`)
     const nearQuote = [byId.get(u.id - 1), byId.get(u.id + 1)].some((n) => n !== undefined && n.para === u.para && n.quoted)
     if (!nearQuote) return fail(`小块 ${u.id} 不挨着对白，不能整块删掉`)
@@ -118,6 +119,17 @@ export function validateResult(units: Unit[], result: AiResult, knownNames: stri
     const runs = deletionRuns(original, kept)
     if (runs === null) return fail(`小块 ${ids.join('、')} 的文字被加了字或换了字`)
     if (runs.some((r) => r > MAX_DELETE)) return fail(`小块 ${ids.join('、')} 一处删掉了超过 ${MAX_DELETE} 个字`)
+
+    // 引号里的字一个都不能删（只能改标点）：按顺序在保留下来的文字里找到每个引号块
+    let from = 0
+    for (const id of ids) {
+      const unit = byId.get(id)!
+      if (!unit.quoted) continue
+      const quote = stripPunct(unit.text)
+      const found = kept.indexOf(quote, from)
+      if (found === -1) return fail(`小块 ${id} 是引号里的话，不能删字`)
+      from = found + quote.length
+    }
   }
 
   return { ok: true }
