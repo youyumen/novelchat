@@ -14,7 +14,9 @@ const s30 = '一'.repeat(29) + '。'
 
 describe('mergeResult', () => {
   it('设计文档 6.3 的例子', () => {
-    const out = mergeResult(splitUnits(EXAMPLE_TEXT), EXAMPLE_RESULT, [NARRATOR, LINWAN], idMaker())
+    const chars = [NARRATOR, LINWAN]
+    const before = structuredClone(chars)
+    const out = mergeResult(splitUnits(EXAMPLE_TEXT), EXAMPLE_RESULT, chars, idMaker())
     expect(out.newCharacters).toEqual([{ id: 'c2', name: '陈默', aliases: ['小默', '陈先生'], isNarrator: false }])
     expect(out.aliasUpdates).toEqual([])
     expect(out.messages).toEqual([
@@ -27,16 +29,19 @@ describe('mergeResult', () => {
       { unitIds: [10], kind: 'dialogue', text: '别怕。', speakerId: 'c1' },
       { unitIds: [11], kind: 'action', text: '叹了口气，没再说话', speakerId: 'c2' },
     ])
+    expect(chars).toEqual(before)
   })
 
   it('AI 返回的名字是已有人物的别名，就归到这个人，新名字加进别名', () => {
     const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: ['小默'], isNarrator: false }
     const result: AiResult = { characters: [{ name: '小默', aliases: ['陈先生'] }], messages: [{ u: [1], k: 'd', s: '陈先生' }] }
-    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, chenmo], idMaker())
+    const chars = [NARRATOR, chenmo]
+    const before = structuredClone(chars)
+    const out = mergeResult(splitUnits('“走吧。”'), result, chars, idMaker())
     expect(out.newCharacters).toEqual([])
     expect(out.aliasUpdates).toEqual([{ id: 'c9', aliases: ['小默', '陈先生'] }])
     expect(out.messages).toEqual([{ unitIds: [1], kind: 'dialogue', text: '走吧。', speakerId: 'c9' }])
-    expect(chenmo.aliases).toEqual(['小默']) // 不改传进来的对象
+    expect(chars).toEqual(before) // 不改传进来的对象
   })
 
   it('拿不准说话人的对白是某人（speakerId = null）', () => {
@@ -48,6 +53,7 @@ describe('mergeResult', () => {
     const result: AiResult = { characters: [], messages: [{ u: [1], k: 'n' }] }
     const out = mergeResult(splitUnits(s30 + s30 + s30), result, [NARRATOR], idMaker())
     expect(out.messages.map((m) => [m.text, m.unitIds])).toEqual([[s30 + s30, [1]], [s30, [1]]])
+    expect(out.messages[0]!.unitIds).not.toBe(out.messages[1]!.unitIds) // 每条有自己的数组
   })
 
   it('引号不是对白时，作为旁白保留原来的引号', () => {
@@ -58,6 +64,43 @@ describe('mergeResult', () => {
 
   it('没有旁白时报错', () => {
     expect(() => mergeResult(splitUnits('甲。'), { characters: [], messages: [{ u: [1], k: 'n' }] }, [LINWAN], idMaker())).toThrow('缺少旁白')
+  })
+
+  it('别人已经有的名字，不会加进这个人的别名', () => {
+    const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: ['小默'], isNarrator: false }
+    const result: AiResult = { characters: [{ name: '林晚', aliases: ['小默'] }], messages: [{ u: [1], k: 'd', s: '小默' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, LINWAN, chenmo], idMaker())
+    expect(out.aliasUpdates).toEqual([])
+    expect(out.messages[0]!.speakerId).toBe('c9')
+  })
+
+  it('同一批里前面的人已经用了的名字，后面的人不能再要', () => {
+    const result: AiResult = {
+      characters: [{ name: '王五', aliases: ['老王'] }, { name: '林晚', aliases: ['老王'] }],
+      messages: [{ u: [1], k: 'd', s: '老王' }],
+    }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, LINWAN], idMaker())
+    expect(out.newCharacters).toEqual([{ id: 'c2', name: '王五', aliases: ['老王'], isNarrator: false }])
+    expect(out.aliasUpdates).toEqual([])
+    expect(out.messages[0]!.speakerId).toBe('c2')
+  })
+
+  it('新人物的别名去掉重复的和他自己的名字', () => {
+    const result: AiResult = { characters: [{ name: '王五', aliases: ['王五', '老王', '老王'] }], messages: [{ u: [1], k: 'd', s: '王五' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR], idMaker())
+    expect(out.newCharacters).toEqual([{ id: 'c2', name: '王五', aliases: ['老王'], isNarrator: false }])
+  })
+
+  it('AI 改过的旁白超过 80 字也要拆', () => {
+    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'n', t: s30 + s30 + s30 }] }
+    const out = mergeResult(splitUnits(s30 + s30 + s30 + '他说。'), result, [NARRATOR], idMaker())
+    expect(out.messages.map((m) => m.text)).toEqual([s30 + s30, s30])
+  })
+
+  it('对白带动作但没给动作文字时，动作用原文', () => {
+    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'd', a: [2] }] }
+    const out = mergeResult(splitUnits('“走吧。”他说。'), result, [NARRATOR], idMaker())
+    expect(out.messages).toEqual([{ unitIds: [1, 2], kind: 'dialogue', text: '走吧。', action: '他说。', speakerId: null }])
   })
 })
 
@@ -70,6 +113,8 @@ describe('buildRawFallback', () => {
   })
 
   it('超过 80 字的段落拆开', () => {
-    expect(buildRawFallback(splitUnits(s30 + s30 + s30), 'n').map((m) => m.text)).toEqual([s30 + s30, s30])
+    const out = buildRawFallback(splitUnits(s30 + s30 + s30), 'n')
+    expect(out.map((m) => m.text)).toEqual([s30 + s30, s30])
+    expect(out[0]!.unitIds).not.toBe(out[1]!.unitIds)
   })
 })

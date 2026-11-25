@@ -9,7 +9,7 @@ export function buildRawFallback(units: Unit[], narratorId: string): MessageDraf
     const unitIds = para.map((u) => u.id)
     const text = para.map((u) => renderUnit(u, true)).join('')
     for (const piece of splitLongNarration(text)) {
-      messages.push({ unitIds, kind: 'narration', text: piece, speakerId: narratorId })
+      messages.push({ unitIds: [...unitIds], kind: 'narration', text: piece, speakerId: narratorId })
     }
   }
   return messages

@@ -25,7 +25,7 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
     const names = [ac.name, ...ac.aliases]
     const found = names.map(lookup).find((c) => c !== undefined)
     if (found) {
-      for (const n of names) if (n !== found.name && !found.aliases.includes(n)) found.aliases.push(n)
+      for (const n of names) if (lookup(n) === undefined) found.aliases.push(n) // 别人已经有的名字不能拿走
     } else {
       const created: CharacterRef = {
         id: newId(),
@@ -49,7 +49,7 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
     const unitIds = [...m.u, ...(m.a ?? [])].sort((a, b) => a - b)
     if (m.k === 'n') {
       for (const text of splitLongNarration(m.t ?? textOf(m.u, true))) {
-        messages.push({ unitIds, kind: 'narration', text, speakerId: narrator.id })
+        messages.push({ unitIds: [...unitIds], kind: 'narration', text, speakerId: narrator.id })
       }
       continue
     }
