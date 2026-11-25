@@ -7,6 +7,14 @@ describe('splitSentences', () => {
   it('在句末标点处断句，连着的标点算在同一句', () => {
     expect(splitSentences('你好！真的吗？……好吧')).toEqual(['你好！', '真的吗？……', '好吧'])
   })
+
+  it('后括号、后单引号跟着前一句', () => {
+    expect(splitSentences('（他笑了。）她也笑了。他说‘好。’然后走了。')).toEqual(['（他笑了。）', '她也笑了。', '他说‘好。’', '然后走了。'])
+  })
+
+  it('直引号只有是后引号时才跟着前一句', () => {
+    expect(splitSentences('他站起来。"走吧。"他说。')).toEqual(['他站起来。', '"走吧。"', '他说。'])
+  })
 })
 
 describe('splitLongNarration', () => {

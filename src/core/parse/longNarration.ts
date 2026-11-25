@@ -2,9 +2,12 @@
 export const MAX_NARRATION = 80
 
 const ENDS = '。！？…'
-const TRAILING = '。！？…”」』"'
+const TRAILING = '。！？…”’」』）)】'
 
-/** 在句末标点处断句；句末标点后面紧跟的标点和后引号算在这一句里 */
+/** current 里有没配对的直引号时，后面的 " 才是后引号 */
+const hasOpenStraightQuote = (current: string) => (current.split('"').length - 1) % 2 === 1
+
+/** 在句末标点处断句；句末标点后面紧跟的标点、后引号、后括号算在这一句里 */
 export function splitSentences(text: string): string[] {
   const sentences: string[] = []
   let current = ''
@@ -12,9 +15,11 @@ export function splitSentences(text: string): string[] {
     const ch = text.charAt(i)
     current += ch
     if (!ENDS.includes(ch)) continue
-    while (i + 1 < text.length && TRAILING.includes(text.charAt(i + 1))) {
+    while (i + 1 < text.length) {
+      const next = text.charAt(i + 1)
+      if (!TRAILING.includes(next) && !(next === '"' && hasOpenStraightQuote(current))) break
       i++
-      current += text.charAt(i)
+      current += next
     }
     sentences.push(current)
     current = ''
