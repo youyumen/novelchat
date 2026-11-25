@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest'
+import { splitBatches } from '../../src/core/ai/batches'
+import type { Unit } from '../../src/core/model'
+
+const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
+
+/** paraCount 段，每段 perPara 块，每块 chars 个字 */
+function makeUnits(paraCount: number, perPara: number, chars: number): Unit[] {
+  const units: Unit[] = []
+  for (let p = 0; p < paraCount; p++) {
+    for (let k = 0; k < perPara; k++) units.push({ id: units.length + 1, para: p, text: '字'.repeat(chars), quoted: false })
+  }
+  return units
+}
+
+describe('splitBatches', () => {
+  it('没有小块就没有批', () => {
+    expect(splitBatches([])).toEqual([])
+  })
+
+  it('不超过 4000 字的章节只有一批', () => {
+    expect(splitBatches(makeUnits(40, 1, 100))).toEqual([{ unitIds: range(1, 40), contextIds: [] }])
+  })
+
+  it('长章节：第一批约 1000 字，之后每批约 4000 字；后面的批带上一批最后 5 块作参考', () => {
+    const batches = splitBatches(makeUnits(60, 1, 100))
+    expect(batches.map((b) => b.unitIds.length)).toEqual([10, 40, 10])
+    expect(batches[0]!.contextIds).toEqual([])
+    expect(batches[1]!.contextIds).toEqual(range(6, 10))
+    expect(batches[2]!.contextIds).toEqual(range(46, 50))
+  })
+
+  it('同一段的小块不会被分到两批', () => {
+    // 每段 3 块 × 150 字 = 450 字，共 12 段 5400 字
+    const batches = splitBatches(makeUnits(12, 3, 150))
+    expect(batches.map((b) => b.unitIds.length)).toEqual([6, 24, 6])
+  })
+})
