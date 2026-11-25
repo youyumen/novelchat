@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest'
+import { buildRawFallback } from '../../src/core/ai/fallback'
+import { mergeResult } from '../../src/core/ai/merge'
+import type { AiResult } from '../../src/core/ai/protocol'
+import type { CharacterRef } from '../../src/core/model'
+import { splitUnits } from '../../src/core/parse/units'
+import { EXAMPLE_RESULT, EXAMPLE_TEXT, LINWAN, NARRATOR } from './fixtures'
+
+const idMaker = () => {
+  let n = 1
+  return () => `c${++n}`
+}
+const s30 = '一'.repeat(29) + '。'
+
+describe('mergeResult', () => {
+  it('设计文档 6.3 的例子', () => {
+    const out = mergeResult(splitUnits(EXAMPLE_TEXT), EXAMPLE_RESULT, [NARRATOR, LINWAN], idMaker())
+    expect(out.newCharacters).toEqual([{ id: 'c2', name: '陈默', aliases: ['小默', '陈先生'], isNarrator: false }])
+    expect(out.aliasUpdates).toEqual([])
+    expect(out.messages).toEqual([
+      { unitIds: [1], kind: 'narration', text: '林晚推开门，屋里一片漆黑。', speakerId: 'n' },
+      { unitIds: [2, 3], kind: 'dialogue', text: '有人吗？', action: '小声问', speakerId: 'c1' },
+      { unitIds: [4], kind: 'dialogue', text: '走吧，', speakerId: 'c2' },
+      { unitIds: [6], kind: 'dialogue', text: '天黑了。', speakerId: 'c2' },
+      { unitIds: [7, 8], kind: 'dialogue', text: '怕什么。', action: '笑了笑', speakerId: 'c1' },
+      { unitIds: [9], kind: 'dialogue', text: '我没怕。', speakerId: 'c2' },
+      { unitIds: [10], kind: 'dialogue', text: '别怕。', speakerId: 'c1' },
+      { unitIds: [11], kind: 'action', text: '叹了口气，没再说话', speakerId: 'c2' },
+    ])
+  })
+
+  it('AI 返回的名字是已有人物的别名，就归到这个人，新名字加进别名', () => {
+    const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: ['小默'], isNarrator: false }
+    const result: AiResult = { characters: [{ name: '小默', aliases: ['陈先生'] }], messages: [{ u: [1], k: 'd', s: '陈先生' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, chenmo], idMaker())
+    expect(out.newCharacters).toEqual([])
+    expect(out.aliasUpdates).toEqual([{ id: 'c9', aliases: ['小默', '陈先生'] }])
+    expect(out.messages).toEqual([{ unitIds: [1], kind: 'dialogue', text: '走吧。', speakerId: 'c9' }])
+    expect(chenmo.aliases).toEqual(['小默']) // 不改传进来的对象
+  })
+
+  it('拿不准说话人的对白是某人（speakerId = null）', () => {
+    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'd' }] }
+    expect(mergeResult(splitUnits('“走吧。”'), result, [NARRATOR], idMaker()).messages[0]!.speakerId).toBeNull()
+  })
+
+  it('超过 80 字的旁白拆成几条，都记着同一个小块', () => {
+    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'n' }] }
+    const out = mergeResult(splitUnits(s30 + s30 + s30), result, [NARRATOR], idMaker())
+    expect(out.messages.map((m) => [m.text, m.unitIds])).toEqual([[s30 + s30, [1]], [s30, [1]]])
+  })
+
+  it('引号不是对白时，作为旁白保留原来的引号', () => {
+    const result: AiResult = { characters: [], messages: [{ u: [1, 2, 3], k: 'n' }] }
+    const out = mergeResult(splitUnits('他说这叫“正义”，我不信。'), result, [NARRATOR], idMaker())
+    expect(out.messages[0]!.text).toBe('他说这叫“正义”，我不信。')
+  })
+
+  it('没有旁白时报错', () => {
+    expect(() => mergeResult(splitUnits('甲。'), { characters: [], messages: [{ u: [1], k: 'n' }] }, [LINWAN], idMaker())).toThrow('缺少旁白')
+  })
+})
+
+describe('buildRawFallback', () => {
+  it('按段落原样发成旁白，引号照原样保留', () => {
+    const out = buildRawFallback(splitUnits(EXAMPLE_TEXT), 'n')
+    expect(out.map((m) => m.text)).toEqual(EXAMPLE_TEXT.split('\n'))
+    expect(out.map((m) => m.unitIds)).toEqual([[1], [2, 3], [4, 5, 6], [7, 8], [9], [10], [11]])
+    expect(out.every((m) => m.kind === 'narration' && m.speakerId === 'n')).toBe(true)
+  })
+
+  it('超过 80 字的段落拆开', () => {
+    expect(buildRawFallback(splitUnits(s30 + s30 + s30), 'n').map((m) => m.text)).toEqual([s30 + s30, s30])
+  })
+})
