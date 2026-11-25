@@ -36,10 +36,15 @@ export function decodeText(bytes: Uint8Array): Decoded {
   return finish(bytes, 'gbk')
 }
 
-/** 宽松地按 UTF-8 读，解不出来的字（U+FFFD）占多少 */
+/** 判断编码时只看文件开头这么多字节 */
+const SAMPLE_BYTES = 1024 * 1024
+
+/** 宽松地按 UTF-8 读文件开头，解不出来的字（U+FFFD）占多少；最后半个字不算（stream） */
 function replacementRatio(bytes: Uint8Array): number {
-  const text = new TextDecoder('utf-8').decode(bytes)
-  return text.length === 0 ? 1 : (text.split('\uFFFD').length - 1) / text.length
+  const text = new TextDecoder('utf-8').decode(bytes.subarray(0, SAMPLE_BYTES), { stream: true })
+  let bad = 0
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 0xfffd) bad++
+  return text.length === 0 ? 1 : bad / text.length
 }
 
 /** 前 8000 个字节里有 0 字节，就当成二进制文件（没有 BOM 的 UTF-16 也会被拦下，需求只要求带 BOM 的） */
