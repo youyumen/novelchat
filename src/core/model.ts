@@ -1,0 +1,44 @@
+/** 原文切出来的一个小块（设计文档 6.2） */
+export interface Unit {
+  /** 本章里的编号，从 1 开始，只由原文决定 */
+  id: number
+  /** 第几段，从 0 开始 */
+  para: number
+  /** 小块的文字；引号块不含引号本身 */
+  text: string
+  quoted: boolean
+  /** 引号块的左引号 */
+  open?: string
+  /** 引号块的右引号；引号到段尾还没闭合时没有 */
+  close?: string
+}
+
+/** 切章节的结果（设计文档 6.1） */
+export interface RawChapter {
+  /** 从 0 开始；有"开头"时它是 0 */
+  index: number
+  title: string
+  /** 段落用 \n 连接，已经去掉行首行尾空白和空行 */
+  text: string
+  /** 第一个标题之前的"开头"，默认不发进群 */
+  isPreface: boolean
+}
+
+/** 程序认识的人物（旁白也算，isNarrator = true） */
+export interface CharacterRef {
+  id: string
+  name: string
+  aliases: string[]
+  isNarrator: boolean
+}
+
+/** core 生成的消息草稿；存进数据库时再补上 id、chapterId、seq */
+export interface MessageDraft {
+  unitIds: number[]
+  kind: 'narration' | 'dialogue' | 'action'
+  text: string
+  /** 附在对白后面括号里的动作 */
+  action?: string
+  /** 旁白消息是旁白的 id；null = 某人 */
+  speakerId: string | null
+}
