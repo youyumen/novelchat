@@ -39,4 +39,20 @@ describe('splitChapters', () => {
     expect(chapters[2]!.text.split('\n')).toHaveLength(2)
     expect(chapters.every((c) => !c.isPreface)).toBe(true)
   })
+
+  it('标题前面可以有"正文"，"第"和"章"两边可以有空格', () => {
+    const chapters = splitChapters('正文 第一章 初遇\n甲。\n第 2 章\n乙。\n正文第3章 夜\n丙。')
+    expect(chapters.map((c) => c.title)).toEqual(['正文 第一章 初遇', '第 2 章', '正文第3章 夜'])
+  })
+
+  it('"开头"超过 5000 字时多半是没认出标题的正文，按段切开照常发', () => {
+    const para = '字'.repeat(1000)
+    const text = [...Array.from({ length: 6 }, () => para), '后记', '完。'].join('\n')
+    const chapters = splitChapters(text)
+    expect(chapters.map((c) => [c.index, c.title, c.isPreface])).toEqual([
+      [0, '第 1 段', false],
+      [1, '第 2 段', false],
+      [2, '后记', false],
+    ])
+  })
 })
