@@ -12,6 +12,10 @@ describe('splitSentences', () => {
     expect(splitSentences('（他笑了。）她也笑了。他说‘好。’然后走了。')).toEqual(['（他笑了。）', '她也笑了。', '他说‘好。’', '然后走了。'])
   })
 
+  it('直引号跨了好几句也能配对', () => {
+    expect(splitSentences('"走吧。我们快点。"他说。"好。"她点头。')).toEqual(['"走吧。', '我们快点。"', '他说。', '"好。"', '她点头。'])
+  })
+
   it('直引号只有是后引号时才跟着前一句', () => {
     expect(splitSentences('他站起来。"走吧。"他说。')).toEqual(['他站起来。', '"走吧。"', '他说。'])
   })
@@ -24,6 +28,10 @@ describe('splitLongNarration', () => {
 
   it('超过 80 字的按句子凑，每条不超过 80 字', () => {
     expect(splitLongNarration(s30 + s30 + s30)).toEqual([s30 + s30, s30])
+  })
+
+  it('跨段拼起来的旁白拆开后，每条不以换行开头', () => {
+    expect(splitLongNarration(s30 + s30 + '\n' + s30)).toEqual([s30 + s30, s30])
   })
 
   it('一句话本身超过 80 字的不拆', () => {
