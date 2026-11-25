@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest'
+import type { AiMessage, AiResult } from '../../src/core/ai/protocol'
+import { validateResult } from '../../src/core/ai/validate'
+import { splitUnits } from '../../src/core/parse/units'
+import { EXAMPLE_RESULT, EXAMPLE_TEXT } from './fixtures'
+
+const units = splitUnits(EXAMPLE_TEXT)
+const known = ['林晚']
+const example = (): AiResult => structuredClone(EXAMPLE_RESULT)
+const reasonOf = (r: ReturnType<typeof validateResult>) => (r.ok ? '' : r.reason)
+
+describe('validateResult', () => {
+  it('设计文档 6.3 的例子通过检查', () => {
+    expect(validateResult(units, EXAMPLE_RESULT, known)).toEqual({ ok: true })
+  })
+
+  it('加了字', () => {
+    const r = example()
+    r.messages[6]!.t = '别怕啊。'
+    expect(reasonOf(validateResult(units, r, known))).toContain('加了字或换了字')
+  })
+
+  it('换了字', () => {
+    const r = example()
+    r.messages[6]!.t = '别慌。'
+    expect(reasonOf(validateResult(units, r, known))).toContain('加了字或换了字')
+  })
+
+  it('漏了对白', () => {
+    const r = example()
+    r.messages = r.messages.filter((m) => m.u[0] !== 9)
+    expect(reasonOf(validateResult(units, r, known))).toContain('对白小块 9 被删掉了')
+  })
+
+  it('漏了不挨着对白的旁白', () => {
+    const r = example()
+    r.messages = r.messages.filter((m) => m.u[0] !== 11)
+    expect(reasonOf(validateResult(units, r, known))).toContain('不挨着对白')
+  })
+
+  it('挨着对白、但超过 15 字的旁白不能整块删掉', () => {
+    const u = splitUnits('“走吧。”他站起来，拍了拍身上的灰，头也不回地走出了门。')
+    const r: AiResult = { characters: [], messages: [{ u: [1], k: 'd', s: '陈默' }] }
+    expect(reasonOf(validateResult(u, r, ['陈默']))).toContain('太长，不能整块删掉')
+  })
+
+  it('编号顺序乱了', () => {
+    const r = example()
+    const [third, fourth] = [r.messages[2]!, r.messages[3]!]
+    r.messages[2] = fourth
+    r.messages[3] = third
+    expect(reasonOf(validateResult(units, r, known))).toContain('顺序不对')
+  })
+
+  it('用了不存在的小块', () => {
+    const r = example()
+    r.messages[0]!.u = [99]
+    expect(reasonOf(validateResult(units, r, known))).toContain('不存在的小块 99')
+  })
+
+  it('说话人不存在', () => {
+    const r = example()
+    r.messages[2]!.s = '王五'
+    expect(reasonOf(validateResult(units, r, known))).toContain('王五')
+  })
+
+  it('一处删掉超过 15 个字', () => {
+    const u = splitUnits('他走了很久很久很久很久很久很久很久很久，终于到了。')
+    const r: AiResult = { characters: [], messages: [{ u: [1], k: 'n', t: '终于到了。' }] }
+    expect(reasonOf(validateResult(u, r, []))).toContain('超过 15 个字')
+  })
+
+  it('一个小块可以拆给相邻的几条消息', () => {
+    const u = splitUnits('小默叹了口气，没再说话。窗外下起了雨。')
+    const r: AiResult = {
+      characters: [],
+      messages: [
+        { u: [1], k: 'm', s: '陈默', t: '叹了口气，没再说话' },
+        { u: [1], k: 'n', t: '窗外下起了雨。' },
+      ],
+    }
+    expect(validateResult(u, r, ['陈默'])).toEqual({ ok: true })
+  })
+
+  it('同一块文字不能用两遍', () => {
+    const u = splitUnits('小默叹了口气，没再说话。窗外下起了雨。')
+    const r: AiResult = {
+      characters: [],
+      messages: [
+        { u: [1], k: 'm', s: '陈默', t: '叹了口气，没再说话' },
+        { u: [1], k: 'n' },
+      ],
+    }
+    expect(reasonOf(validateResult(u, r, ['陈默']))).toContain('加了字或换了字')
+  })
+
+  it('对话很密、提示语很多的章节不会被误拦', () => {
+    const text = Array.from({ length: 30 }, (_, i) => `“第${i}句，”陈默说，“好。”`).join('\n')
+    const messages: AiMessage[] = Array.from({ length: 30 }, (_, i) => [
+      { u: [3 * i + 1], k: 'd' as const, s: '陈默' },
+      { u: [3 * i + 3], k: 'd' as const, s: '陈默' },
+    ]).flat()
+    expect(validateResult(splitUnits(text), { characters: [], messages }, ['陈默'])).toEqual({ ok: true })
+  })
+})
