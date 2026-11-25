@@ -1,7 +1,16 @@
 import type { CharacterRef, MessageDraft, Unit } from '../model'
 import { splitLongNarration } from '../parse/longNarration'
-import { renderUnit } from '../parse/units'
+import { PAIRS, renderUnit } from '../parse/units'
 import type { AiResult } from './protocol'
+
+/** 对白气泡不带引号：AI 改过的对白文字如果整个包在一对引号里，去掉这对引号 */
+function unwrapQuotes(text: string): string {
+  const open = text.charAt(0)
+  const close = PAIRS[open]
+  if (close === undefined || text.length < 2 || !text.endsWith(close)) return text
+  const inner = text.slice(1, -1)
+  return inner.includes(open) || inner.includes(close) ? text : inner
+}
 
 export interface MergeOutput {
   messages: MessageDraft[]
@@ -40,7 +49,15 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
     .map((c) => ({ id: c.id, aliases: c.aliases }))
 
   const byId = new Map(units.map((u) => [u.id, u]))
-  const textOf = (ids: number[], withMarks: boolean) => ids.map((id) => renderUnit(byId.get(id)!, withMarks)).join('')
+  /** 原文拼起来；跨段的地方换行 */
+  const textOf = (ids: number[], withMarks: boolean) =>
+    ids
+      .map((id, i) => {
+        const unit = byId.get(id)!
+        const newPara = i > 0 && byId.get(ids[i - 1]!)!.para !== unit.para
+        return (newPara ? '\n' : '') + renderUnit(unit, withMarks)
+      })
+      .join('')
 
   const messages: MessageDraft[] = []
   for (const m of result.messages) {
@@ -54,7 +71,7 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
     const draft: MessageDraft = {
       unitIds,
       kind: m.k === 'd' ? 'dialogue' : 'action',
-      text: m.t ?? textOf(m.u, m.k === 'm'), // 只有对白不带引号：气泡本身就是引号
+      text: m.t !== undefined ? (m.k === 'd' ? unwrapQuotes(m.t) : m.t) : textOf(m.u, m.k === 'm'), // 只有对白不带引号：气泡本身就是引号
       speakerId: m.s === undefined ? null : (lookup(m.s)?.id ?? null),
     }
     if (m.a !== undefined) draft.action = m.at ?? textOf(m.a, true)

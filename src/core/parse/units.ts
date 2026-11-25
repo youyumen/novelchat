@@ -1,7 +1,7 @@
 import type { Unit } from '../model'
 
 /** 左引号 → 右引号 */
-const PAIRS: Partial<Record<string, string>> = { '“': '”', '「': '」', '『': '』', '"': '"' }
+export const PAIRS: Partial<Record<string, string>> = { '“': '”', '「': '」', '『': '』', '"': '"' }
 
 /** 把一章的正文（段落用 \n 连接）切成编号的小块 */
 export function splitUnits(chapterText: string): Unit[] {

@@ -122,6 +122,19 @@ describe('mergeResult', () => {
     expect(out.messages[0]!.speakerId).toBe('c3')
   })
 
+  it('AI 改过的对白文字整个包在一对引号里时，去掉这对引号', () => {
+    const units = splitUnits('“走吧。”')
+    const wrapped: AiResult = { characters: [], messages: [{ u: [1], k: 'd', t: '“走吧。”' }] }
+    expect(mergeResult(units, wrapped, [NARRATOR], idMaker()).messages[0]!.text).toBe('走吧。')
+    const notOnePair: AiResult = { characters: [], messages: [{ u: [1], k: 'd', t: '“走吧。”他说“好。”' }] }
+    expect(mergeResult(units, notOnePair, [NARRATOR], idMaker()).messages[0]!.text).toBe('“走吧。”他说“好。”')
+  })
+
+  it('跨段的消息，段和段之间换行', () => {
+    const result: AiResult = { characters: [], messages: [{ u: [1, 2], k: 'n' }] }
+    expect(mergeResult(splitUnits('他走了\n她来了。'), result, [NARRATOR], idMaker()).messages[0]!.text).toBe('他走了\n她来了。')
+  })
+
   it('AI 改过的旁白超过 80 字也要拆', () => {
     const result: AiResult = { characters: [], messages: [{ u: [1], k: 'n', t: s30 + s30 + s30 }] }
     const out = mergeResult(splitUnits(s30 + s30 + s30 + '他说。'), result, [NARRATOR], idMaker())
