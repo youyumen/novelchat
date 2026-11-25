@@ -1,0 +1,40 @@
+/** 旁白超过这个字数就拆（需求 REC-04） */
+export const MAX_NARRATION = 80
+
+const ENDS = '。！？…'
+const TRAILING = '。！？…”」』"'
+
+/** 在句末标点处断句；句末标点后面紧跟的标点和后引号算在这一句里 */
+export function splitSentences(text: string): string[] {
+  const sentences: string[] = []
+  let current = ''
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charAt(i)
+    current += ch
+    if (!ENDS.includes(ch)) continue
+    while (i + 1 < text.length && TRAILING.includes(text.charAt(i + 1))) {
+      i++
+      current += text.charAt(i)
+    }
+    sentences.push(current)
+    current = ''
+  }
+  if (current !== '') sentences.push(current)
+  return sentences
+}
+
+/** 超过 80 字的旁白按句子凑成几条，每条尽量不超过 80 字 */
+export function splitLongNarration(text: string, max = MAX_NARRATION): string[] {
+  if (text.length <= max) return [text]
+  const parts: string[] = []
+  let current = ''
+  for (const sentence of splitSentences(text)) {
+    if (current !== '' && current.length + sentence.length > max) {
+      parts.push(current)
+      current = ''
+    }
+    current += sentence
+  }
+  if (current !== '') parts.push(current)
+  return parts
+}

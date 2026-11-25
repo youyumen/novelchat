@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest'
+import { splitLongNarration, splitSentences } from '../../src/core/parse/longNarration'
+
+const s30 = '一'.repeat(29) + '。'
+
+describe('splitSentences', () => {
+  it('在句末标点处断句，连着的标点算在同一句', () => {
+    expect(splitSentences('你好！真的吗？……好吧')).toEqual(['你好！', '真的吗？……', '好吧'])
+  })
+})
+
+describe('splitLongNarration', () => {
+  it('不超过 80 字的不动', () => {
+    expect(splitLongNarration('短句。')).toEqual(['短句。'])
+  })
+
+  it('超过 80 字的按句子凑，每条不超过 80 字', () => {
+    expect(splitLongNarration(s30 + s30 + s30)).toEqual([s30 + s30, s30])
+  })
+
+  it('一句话本身超过 80 字的不拆', () => {
+    const long = '二'.repeat(100)
+    expect(splitLongNarration(long)).toEqual([long])
+  })
+
+  it('后引号跟着前一句', () => {
+    const first = '他说“' + '三'.repeat(40) + '。”'
+    const second = '四'.repeat(39) + '。'
+    expect(splitLongNarration(first + second)).toEqual([first, second])
+  })
+})
