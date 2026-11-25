@@ -19,22 +19,20 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
   const people = characters.filter((c) => !c.isNarrator).map((c) => ({ ...c, aliases: [...c.aliases] }))
   const aliasCount = new Map(people.map((c) => [c.id, c.aliases.length]))
   const newCharacters: CharacterRef[] = []
-  const lookup = (name: string) => people.find((c) => c.name === name || c.aliases.includes(name))
+  const byName = (name: string) => people.find((c) => c.name === name)
+  const byAlias = (name: string) => people.find((c) => c.aliases.includes(name))
+  const lookup = (name: string) => byName(name) ?? byAlias(name)
 
   for (const ac of result.characters) {
     const names = [ac.name, ...ac.aliases]
-    const found = names.map(lookup).find((c) => c !== undefined)
-    if (found) {
-      for (const n of names) if (lookup(n) === undefined) found.aliases.push(n) // 别人已经有的名字不能拿走
-    } else {
-      const created: CharacterRef = {
-        id: newId(),
-        name: ac.name,
-        aliases: [...new Set(ac.aliases)].filter((a) => a !== ac.name),
-        isNarrator: false,
-      }
-      people.push(created)
-      newCharacters.push(created)
+    // 先认原名；再看 AI 给的名字是不是谁的别名。只是别名撞上别人的别名（"大哥""师父"这种称呼）不算同一个人：
+    // 拿不准时宁可分成两个人（第二版能手动合并），不把两个人并成一个（并了拆不开）
+    const found = names.map(byName).find((c) => c !== undefined) ?? byAlias(ac.name)
+    const target: CharacterRef = found ?? { id: newId(), name: ac.name, aliases: [], isNarrator: false }
+    for (const n of names) if (lookup(n) === undefined && n !== target.name && !target.aliases.includes(n)) target.aliases.push(n) // 别人已经有的名字不能拿走
+    if (!found) {
+      people.push(target)
+      newCharacters.push(target)
     }
   }
   const aliasUpdates = people

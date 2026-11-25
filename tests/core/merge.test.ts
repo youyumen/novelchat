@@ -91,6 +91,37 @@ describe('mergeResult', () => {
     expect(out.newCharacters).toEqual([{ id: 'c2', name: '王五', aliases: ['老王'], isNarrator: false }])
   })
 
+  it('只是称呼和别人的别名一样（大哥、师父），不算同一个人', () => {
+    const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: ['大哥'], isNarrator: false }
+    const result: AiResult = { characters: [{ name: '王五', aliases: ['大哥'] }], messages: [{ u: [1], k: 'd', s: '王五' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, chenmo], idMaker())
+    expect(out.newCharacters).toEqual([{ id: 'c2', name: '王五', aliases: [], isNarrator: false }])
+    expect(out.aliasUpdates).toEqual([])
+    expect(out.messages[0]!.speakerId).toBe('c2')
+  })
+
+  it('AI 拿新称呼当名字、把原名写进别名，还是同一个人', () => {
+    const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: ['小默'], isNarrator: false }
+    const result: AiResult = { characters: [{ name: '陈先生', aliases: ['陈默'] }], messages: [{ u: [1], k: 'd', s: '陈先生' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, chenmo], idMaker())
+    expect(out.newCharacters).toEqual([])
+    expect(out.aliasUpdates).toEqual([{ id: 'c9', aliases: ['小默', '陈先生'] }])
+    expect(out.messages[0]!.speakerId).toBe('c9')
+  })
+
+  it('同一批两个新人物有同一个称呼，还是两个人，称呼归先出现的', () => {
+    const result: AiResult = {
+      characters: [{ name: '王五', aliases: ['老王'] }, { name: '张三', aliases: ['老王'] }],
+      messages: [{ u: [1], k: 'd', s: '张三' }],
+    }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR], idMaker())
+    expect(out.newCharacters).toEqual([
+      { id: 'c2', name: '王五', aliases: ['老王'], isNarrator: false },
+      { id: 'c3', name: '张三', aliases: [], isNarrator: false },
+    ])
+    expect(out.messages[0]!.speakerId).toBe('c3')
+  })
+
   it('AI 改过的旁白超过 80 字也要拆', () => {
     const result: AiResult = { characters: [], messages: [{ u: [1], k: 'n', t: s30 + s30 + s30 }] }
     const out = mergeResult(splitUnits(s30 + s30 + s30 + '他说。'), result, [NARRATOR], idMaker())
