@@ -35,4 +35,18 @@ describe('interpretReply', () => {
     const r = interpretReply(raw, splitUnits('“走吧。”'), [NARRATOR, chenmo], newId)
     expect(r.ok && r.output.messages[0]!.speakerId).toBe('c9')
   })
+
+  it('旁白的名字不能当说话人', () => {
+    const raw = JSON.stringify({ characters: [], messages: [{ u: [1], k: 'd', s: NARRATOR.name }] })
+    const r = interpretReply(raw, splitUnits('“走吧。”'), [NARRATOR, LINWAN], newId)
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.reason).toContain('不在人物表里')
+  })
+
+  it('先检查再合并：用了这一批以外的小块，返回失败而不是出错', () => {
+    const batch = units.filter((u) => u.id <= 3)
+    const raw = JSON.stringify({ characters: [], messages: [{ u: [1], k: 'n' }, { u: [2], k: 'd', a: [3] }, { u: [4], k: 'd' }] })
+    expect(interpretReply(raw, batch, [NARRATOR, LINWAN], newId)).toEqual({ ok: false, reason: '第 3 条用了不存在的小块 4' })
+  })
 })
