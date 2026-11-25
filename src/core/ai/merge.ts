@@ -56,10 +56,10 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
     const draft: MessageDraft = {
       unitIds,
       kind: m.k === 'd' ? 'dialogue' : 'action',
-      text: m.t ?? textOf(m.u, false),
+      text: m.t ?? textOf(m.u, m.k === 'm'), // 只有对白不带引号：气泡本身就是引号
       speakerId: m.s === undefined ? null : (lookup(m.s)?.id ?? null),
     }
-    if (m.a !== undefined) draft.action = m.at ?? textOf(m.a, false)
+    if (m.a !== undefined) draft.action = m.at ?? textOf(m.a, true)
     messages.push(draft)
   }
 

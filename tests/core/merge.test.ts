@@ -102,6 +102,16 @@ describe('mergeResult', () => {
     const out = mergeResult(splitUnits('“走吧。”他说。'), result, [NARRATOR], idMaker())
     expect(out.messages).toEqual([{ unitIds: [1, 2], kind: 'dialogue', text: '走吧。', action: '他说。', speakerId: null }])
   })
+
+  it('动作和括号消息里的引号照原样保留，只有对白不带引号', () => {
+    const units = splitUnits('“走吧。”他比了个“OK”的手势。\n他比了个“OK”的手势。')
+    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'd', a: [2, 3, 4] }, { u: [5, 6, 7], k: 'm' }] }
+    const out = mergeResult(units, result, [NARRATOR], idMaker())
+    expect(out.messages.map((m) => [m.text, m.action])).toEqual([
+      ['走吧。', '他比了个“OK”的手势。'],
+      ['他比了个“OK”的手势。', undefined],
+    ])
+  })
 })
 
 describe('buildRawFallback', () => {
