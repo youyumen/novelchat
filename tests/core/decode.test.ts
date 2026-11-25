@@ -17,6 +17,14 @@ describe('decodeText', () => {
     expect(decodeText(bytes(0xc4, 0xe3, 0xba, 0xc3))).toEqual({ text: '你好', encoding: 'gbk' })
   })
 
+  it('UTF-8 文件只坏了个别字节（比如最后一个字被截断）还按 UTF-8 读', () => {
+    const text = '林晚推开门。'.repeat(200)
+    const bytes = new TextEncoder().encode(text + '陈')
+    const r = decodeText(bytes.subarray(0, bytes.length - 1))
+    expect(r.encoding).toBe('utf-8')
+    expect(r.text.startsWith(text)).toBe(true)
+  })
+
   it('带 BOM 的 UTF-16（小端、大端）', () => {
     expect(decodeText(bytes(0xff, 0xfe, 0x60, 0x4f, 0x7d, 0x59))).toEqual({ text: '你好', encoding: 'utf-16le' })
     expect(decodeText(bytes(0xfe, 0xff, 0x4f, 0x60, 0x59, 0x7d))).toEqual({ text: '你好', encoding: 'utf-16be' })

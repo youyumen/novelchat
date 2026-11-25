@@ -29,9 +29,17 @@ export function decodeText(bytes: Uint8Array): Decoded {
   try {
     return finish(bytes, 'utf-8', true)
   } catch (e) {
-    if (e instanceof ImportError) throw e
-    return finish(bytes, 'gbk')
+    if (!(e instanceof TypeError)) throw e
   }
+  // 只坏了个别字节（比如最后一个字被截断）还按 UTF-8；GBK 文件按 UTF-8 读几乎每个汉字都是乱码，走不到这里
+  if (replacementRatio(bytes) <= 1 / 1000) return finish(bytes, 'utf-8')
+  return finish(bytes, 'gbk')
+}
+
+/** 宽松地按 UTF-8 读，解不出来的字（U+FFFD）占多少 */
+function replacementRatio(bytes: Uint8Array): number {
+  const text = new TextDecoder('utf-8').decode(bytes)
+  return text.length === 0 ? 1 : (text.split('\uFFFD').length - 1) / text.length
 }
 
 /** 前 8000 个字节里有 0 字节，就当成二进制文件（没有 BOM 的 UTF-16 也会被拦下，需求只要求带 BOM 的） */
