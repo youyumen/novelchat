@@ -122,10 +122,21 @@ describe('mergeResult', () => {
     expect(out.messages[0]!.speakerId).toBe('c3')
   })
 
+  it('新名字加上已有人物的别名，算新人物（拿不准时宁可分开）；别名还归原来的人', () => {
+    const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: ['小默'], isNarrator: false }
+    const result: AiResult = { characters: [{ name: '默哥', aliases: ['小默'] }], messages: [{ u: [1], k: 'd', s: '默哥' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, chenmo], idMaker())
+    expect(out.newCharacters).toEqual([{ id: 'c2', name: '默哥', aliases: [], isNarrator: false }])
+    expect(out.aliasUpdates).toEqual([])
+    expect(out.messages[0]!.speakerId).toBe('c2')
+  })
+
   it('AI 改过的对白文字整个包在一对引号里时，去掉这对引号', () => {
     const units = splitUnits('“走吧。”')
     const wrapped: AiResult = { characters: [], messages: [{ u: [1], k: 'd', t: '“走吧。”' }] }
     expect(mergeResult(units, wrapped, [NARRATOR], idMaker()).messages[0]!.text).toBe('走吧。')
+    const straight: AiResult = { characters: [], messages: [{ u: [1], k: 'd', t: '"走吧。"' }] }
+    expect(mergeResult(units, straight, [NARRATOR], idMaker()).messages[0]!.text).toBe('走吧。')
     const notOnePair: AiResult = { characters: [], messages: [{ u: [1], k: 'd', t: '“走吧。”他说“好。”' }] }
     expect(mergeResult(units, notOnePair, [NARRATOR], idMaker()).messages[0]!.text).toBe('“走吧。”他说“好。”')
   })
