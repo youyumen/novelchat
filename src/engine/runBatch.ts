@@ -1,0 +1,74 @@
+import { lengthOf, MAX_AI_BATCH_CHARS, splitBatches, unitsOfBatch } from '../core/ai/batches'
+import { PROBE_MESSAGES, type AiError, type AiSettings, type ChatMessage, type ChatResult } from '../core/ai/chat'
+import { buildRawFallback } from '../core/ai/fallback'
+import { interpretReply } from '../core/ai/interpret'
+import { buildUserPrompt, SYSTEM_PROMPT } from '../core/ai/prompt'
+import { splitUnits } from '../core/parse/units'
+import { newId, type NovelDb } from '../db/schema'
+import { addUsage, getSettings } from '../db/settings'
+import { commitBatch, loadCharacters } from './commit'
+
+/** 一批的结果不合格时一共问 AI 几次（需求 AI-05：重试一次） */
+export const CONTENT_ATTEMPTS = 2
+
+export interface RunDeps {
+  db: NovelDb
+  /** 调一次 AI；测试里换成假的 */
+  chat: (ai: AiSettings, messages: ChatMessage[]) => Promise<ChatResult>
+  /** 让"检查合并 + 存"一个一个来 */
+  serialize: <T>(task: () => Promise<T>) => Promise<T>
+}
+
+export type RunOutcome = { type: 'done' } | { type: 'stopped'; error: AiError }
+
+/**
+ * 处理一章的第 batch 批（设计文档 6.4）：问 AI → 检查合并 → 存。
+ * 不合格就再问一次，还不行就按原文发；连不上、Key 不对这类问题返回 stopped，由队列决定重试还是停下。
+ */
+export async function runBatch(deps: RunDeps, chapterId: string, batch: number): Promise<RunOutcome> {
+  const { db, chat, serialize } = deps
+  const chapter = await db.chapters.get(chapterId)
+  if (!chapter || chapter.doneBatches.includes(batch)) return { type: 'done' }
+  const units = splitUnits(chapter.rawText)
+  const spec = splitBatches(units)[batch]
+  if (!spec) throw new Error(`第 ${batch} 批不存在`)
+  const { output, context } = unitsOfBatch(units, spec)
+
+  const fallback = async (): Promise<RunOutcome> => {
+    await serialize(async () => {
+      const [narrator] = await loadCharacters(db, chapter.bookId)
+      return commitBatch(db, chapterId, batch, { kind: 'fallback', messages: buildRawFallback(output, narrator!.id) })
+    })
+    return { type: 'done' }
+  }
+
+  // 太大的一批（比如整章只有一段）直接按原文发，不硬拆
+  if (lengthOf(output) > MAX_AI_BATCH_CHARS) return fallback()
+
+  const { ai } = await getSettings(db)
+  for (let attempt = 0; attempt < CONTENT_ATTEMPTS; attempt++) {
+    const characters = await loadCharacters(db, chapter.bookId)
+    const reply = await chat(ai, [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: buildUserPrompt(characters, context, output) },
+    ])
+    if (!reply.ok) {
+      if (reply.error.kind === 'truncated') continue
+      if (reply.error.kind !== 'rejected') return { type: 'stopped', error: reply.error }
+      // 被拒：小请求也被拒说明是设置不对（比如模型名写错），停下；小请求能通说明是这段内容被拒，算不合格
+      const probe = await chat(ai, PROBE_MESSAGES)
+      if (probe.ok) await addUsage(db, probe.tokens)
+      else if (probe.error.kind !== 'truncated') return { type: 'stopped', error: probe.error }
+      continue
+    }
+    await addUsage(db, reply.tokens)
+    // 用存之前重新读出来的人物表：别的批可能刚加了同一个新人物
+    const accepted = await serialize(async () => {
+      const r = interpretReply(reply.content, output, await loadCharacters(db, chapter.bookId), newId)
+      if (r.ok) await commitBatch(db, chapterId, batch, { kind: 'ai', output: r.output })
+      return r.ok
+    })
+    if (accepted) return { type: 'done' }
+  }
+  return fallback()
+}

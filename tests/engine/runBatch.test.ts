@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest'
+import { PROBE_MESSAGES, type ChatMessage, type ChatResult } from '../../src/core/ai/chat'
+import { SYSTEM_PROMPT } from '../../src/core/ai/prompt'
+import { chaptersOf, messagesOf } from '../../src/db/queries'
+import { getSettings } from '../../src/db/settings'
+import { importBook } from '../../src/engine/books'
+import { commitBatch } from '../../src/engine/commit'
+import { runBatch, type RunDeps } from '../../src/engine/runBatch'
+import { errReply, fileOf, freshDb, okReply, plainReply, scripted, withKey } from './helpers'
+
+const SHORT = '第一章\n林晚推开门。\n“走吧。”'
+
+async function setup(text: string, ...replies: ((messages: ChatMessage[]) => ChatResult)[]) {
+  const db = freshDb()
+  await withKey(db)
+  const bookId = await importBook(db, fileOf('书.txt', text), '群')
+  const [chapter] = await chaptersOf(db, bookId)
+  const ai = scripted(...replies)
+  const deps: RunDeps = { db, chat: ai.chat, serialize: (task) => task() }
+  return { db, chapterId: chapter!.id, deps, calls: ai.calls }
+}
+
+const bad = () => okReply('不是 JSON')
+const kindsAndTexts = async (db: RunDeps['db'], chapterId: string) => (await messagesOf(db, chapterId)).map((m) => [m.kind, m.text])
+
+describe('runBatch', () => {
+  it('AI 的结果合格就存下来，记下用量', async () => {
+    const { db, chapterId, deps, calls } = await setup(SHORT, (m) => okReply(plainReply(m, '林晚'), 30))
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]![0]).toEqual({ role: 'system', content: SYSTEM_PROMPT })
+    expect(calls[0]![1]).toEqual({ role: 'user', content: '【人物表】\n（还没有）\n\n【原文】\n[1] 林晚推开门。\n\n[2] “走吧。”' })
+    expect(await kindsAndTexts(db, chapterId)).toEqual([
+      ['narration', '林晚推开门。'],
+      ['dialogue', '走吧。'],
+    ])
+    expect((await getSettings(db)).usageTokens).toBe(30)
+    expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: false })
+  })
+
+  it('第一次不合格，再问一次', async () => {
+    const { db, chapterId, deps, calls } = await setup(SHORT, bad, (m) => okReply(plainReply(m)))
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(calls).toHaveLength(2)
+    expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: false })
+  })
+
+  it('两次都不合格，按原文发', async () => {
+    const { db, chapterId, deps, calls } = await setup(SHORT, bad, bad)
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(calls).toHaveLength(2)
+    expect(await kindsAndTexts(db, chapterId)).toEqual([
+      ['narration', '林晚推开门。'],
+      ['narration', '“走吧。”'],
+    ])
+    expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: true })
+  })
+
+  it('回复两次都被截断，按原文发', async () => {
+    const { db, chapterId, deps, calls } = await setup(SHORT, () => errReply('truncated'), () => errReply('truncated'))
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(calls).toHaveLength(2)
+    expect(await db.chapters.get(chapterId)).toMatchObject({ rawFallback: true })
+  })
+
+  it('被拒、小请求能通：算这段内容不合格', async () => {
+    const ok = () => okReply('好的')
+    const rejected = () => errReply('rejected')
+    const { db, chapterId, deps, calls } = await setup(SHORT, rejected, ok, rejected, ok)
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(calls).toHaveLength(4)
+    expect(calls[1]).toEqual(PROBE_MESSAGES)
+    expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: true })
+  })
+
+  it('被拒、小请求也被拒：设置不对，停下', async () => {
+    const rejected = () => errReply('rejected', 'Model Not Exist')
+    const { db, chapterId, deps, calls } = await setup(SHORT, rejected, rejected)
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'stopped', error: { kind: 'rejected', message: 'Model Not Exist' } })
+    expect(calls).toHaveLength(2)
+    expect(await db.messages.count()).toBe(0)
+    expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'pending' })
+  })
+
+  it('连不上就返回 stopped，不按原文发', async () => {
+    const { db, chapterId, deps, calls } = await setup(SHORT, () => errReply('network'))
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'stopped', error: { kind: 'network' } })
+    expect(calls).toHaveLength(1)
+    expect(await db.messages.count()).toBe(0)
+  })
+
+  it('一批超过 8000 字，不问 AI，按原文发', async () => {
+    const long = '一二三四五六七八。'.repeat(1000)
+    const { db, chapterId, deps, calls } = await setup(`第一章\n${long}`)
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(calls).toHaveLength(0)
+    const messages = await messagesOf(db, chapterId)
+    expect(messages.length).toBeGreaterThan(1)
+    expect(messages.map((m) => m.text).join('')).toBe(long)
+    expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: true })
+  })
+
+  it('已经存好的批不再问 AI', async () => {
+    const { db, chapterId, deps, calls } = await setup(SHORT)
+    await commitBatch(db, chapterId, 0, { kind: 'fallback', messages: [] })
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(calls).toHaveLength(0)
+  })
+})
