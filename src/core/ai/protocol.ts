@@ -33,13 +33,8 @@ const asRecord = (x: unknown): Record<string, unknown> | null =>
   typeof x === 'object' && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : null
 
 export function parseAiResult(raw: string): ParseResult {
-  const body = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
-  let data: unknown
-  try {
-    data = JSON.parse(body)
-  } catch {
-    return fail('AI 返回的不是 JSON')
-  }
+  const data = parseJson(raw)
+  if (data === undefined) return fail('AI 返回的不是 JSON')
   const obj = asRecord(data)
   if (!obj) return fail('AI 返回的格式不对')
 
@@ -60,21 +55,42 @@ export function parseAiResult(raw: string): ParseResult {
     const where = `第 ${i + 1} 条消息`
     if (!m || !isIds(m.u)) return fail(`${where}的 u 不对`)
     if (!isKind(m.k)) return fail(`${where}的 k 不对`)
-    if (m.s !== undefined && !isText(m.s)) return fail(`${where}的 s 不对`)
-    if (m.a !== undefined && !isIds(m.a)) return fail(`${where}的 a 不对`)
-    if (m.t !== undefined && !isText(m.t)) return fail(`${where}的 t 不对`)
-    if (m.at !== undefined && !isText(m.at)) return fail(`${where}的 at 不对`)
-    if (m.a !== undefined && m.k !== 'd') return fail(`${where}不是对白，不能带动作`)
-    if (m.at !== undefined && m.a === undefined) return fail(`${where}有 at 没有 a`)
-    if (m.k === 'm' && m.s === undefined) return fail(`${where}是括号消息，但没有说话人`)
+    // 值是 null 的字段当成没给
+    const s = m.s ?? undefined
+    const a = m.a ?? undefined
+    const t = m.t ?? undefined
+    const at = m.at ?? undefined
+    if (s !== undefined && !isText(s)) return fail(`${where}的 s 不对`)
+    if (a !== undefined && !isIds(a)) return fail(`${where}的 a 不对`)
+    if (t !== undefined && !isText(t)) return fail(`${where}的 t 不对`)
+    if (at !== undefined && !isText(at)) return fail(`${where}的 at 不对`)
+    if (a !== undefined && m.k !== 'd') return fail(`${where}不是对白，不能带动作`)
+    if (at !== undefined && a === undefined) return fail(`${where}有 at 没有 a`)
+    if (m.k === 'm' && s === undefined) return fail(`${where}是括号消息，但没有说话人`)
 
     // 上面已经逐个检查过，这里直接按类型取
     const msg: AiMessage = { u: m.u as number[], k: m.k as AiMessage['k'] }
-    if (m.k !== 'n' && m.s !== undefined) msg.s = m.s as string
-    if (m.a !== undefined) msg.a = m.a as number[]
-    if (m.t !== undefined) msg.t = m.t as string
-    if (m.at !== undefined) msg.at = m.at as string
+    if (m.k !== 'n' && s !== undefined) msg.s = s as string
+    if (a !== undefined) msg.a = a as number[]
+    if (t !== undefined) msg.t = t as string
+    if (at !== undefined) msg.at = at as string
     messages.push(msg)
   }
   return { ok: true, value: { characters, messages } }
+}
+
+/** 去掉代码块标记后解析；不行的话，取第一个 { 到最后一个 } 之间的部分再试。都不行返回 undefined */
+function parseJson(raw: string): unknown {
+  const body = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  const start = body.indexOf('{')
+  const end = body.lastIndexOf('}')
+  const candidates = start !== -1 && end > start ? [body, body.slice(start, end + 1)] : [body]
+  for (const text of candidates) {
+    try {
+      return JSON.parse(text) as unknown
+    } catch {
+      // 试下一种
+    }
+  }
+  return undefined
 }

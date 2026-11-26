@@ -37,4 +37,14 @@ describe('parseAiResult', () => {
     ]
     for (const b of bad) expect(parseAiResult(JSON.stringify(b)).ok).toBe(false)
   })
+
+  it('前后有说明文字时，取出中间的 JSON', () => {
+    const raw = '好的，结果如下：\n' + JSON.stringify(EXAMPLE_RESULT) + '\n以上。'
+    expect(parseAiResult(raw)).toEqual({ ok: true, value: EXAMPLE_RESULT })
+  })
+
+  it('值是 null 的字段当成没给', () => {
+    const raw = JSON.stringify({ characters: null, messages: [{ u: [1], k: 'd', s: null, a: null, t: null, at: null }] })
+    expect(parseAiResult(raw)).toEqual({ ok: true, value: { characters: [], messages: [{ u: [1], k: 'd' }] } })
+  })
 })
