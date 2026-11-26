@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_AI } from '../../src/core/ai/chat'
+import { chaptersOf, messagesOf } from '../../src/db/queries'
+import type { ChapterRow } from '../../src/db/schema'
+import { addUsage, getSettings, saveAiSettings } from '../../src/db/settings'
+import { freshDb } from './fresh'
+
+describe('设置', () => {
+  it('没存过时给默认值；改了拿到的值不影响默认值', async () => {
+    const db = freshDb()
+    const s = await getSettings(db)
+    expect(s).toEqual({ id: 'app', ai: DEFAULT_AI, sendSpeed: 'normal', usageTokens: 0 })
+    s.ai.apiKey = '改了'
+    expect((await getSettings(db)).ai.apiKey).toBe('')
+  })
+
+  it('存 AI 设置；累计用量，0 不记', async () => {
+    const db = freshDb()
+    await saveAiSettings(db, { ...DEFAULT_AI, apiKey: 'k' })
+    await addUsage(db, 10)
+    await addUsage(db, 5)
+    await addUsage(db, 0)
+    const s = await getSettings(db)
+    expect(s.ai.apiKey).toBe('k')
+    expect(s.usageTokens).toBe(15)
+  })
+})
+
+describe('查询', () => {
+  it('一本书的章节按顺序；一章的消息按 seq、sub 排，你的感言排在它前面那条后面', async () => {
+    const db = freshDb()
+    const chapter = (id: string, bookId: string, index: number): ChapterRow => ({
+      id, bookId, index, title: id, rawText: '', isPreface: false, batchCount: 1, doneBatches: [], status: 'pending', sentCount: 0, rawFallback: false,
+    })
+    await db.chapters.bulkAdd([chapter('c2', 'b', 1), chapter('x', 'other', 0), chapter('c1', 'b', 0)])
+    expect((await chaptersOf(db, 'b')).map((c) => c.id)).toEqual(['c1', 'c2'])
+
+    const base = { bookId: 'b', unitIds: [], speakerId: null }
+    await db.messages.bulkAdd([
+      { ...base, chapterId: 'c1', seq: 10000, sub: 0, kind: 'narration', text: '第二批' },
+      { ...base, chapterId: 'c1', seq: 0, sub: 1, kind: 'mine', text: '你的感言' },
+      { ...base, chapterId: 'c2', seq: 0, sub: 0, kind: 'narration', text: '别的章' },
+      { ...base, chapterId: 'c1', seq: 0, sub: 0, kind: 'narration', text: '第一批' },
+    ])
+    expect((await messagesOf(db, 'c1')).map((m) => m.text)).toEqual(['第一批', '你的感言', '第二批'])
+  })
+})

@@ -1,0 +1,119 @@
+import Dexie, { type EntityTable } from 'dexie'
+import type { AiErrorKind, AiSettings } from '../core/ai/chat'
+
+/** 读到哪里：用原文小块编号记，AI 重新处理后也能找回（计划 3 用） */
+export interface ReadPosition {
+  chapterId: string
+  unitId: number
+}
+
+export interface BookRow {
+  id: string
+  /** 文件名去掉 .txt */
+  title: string
+  fileName: string
+  fileSize: number
+  /** 伪装群名 */
+  groupName: string
+  /** null = 还没开始读 */
+  readPosition: ReadPosition | null
+  /** 正在发的那一章；排在它后面的章节先不显示（设计文档 6.7） */
+  activeChapterId: string
+  /** 聊天列表的时间和排序 */
+  lastReadAt: number
+  importedAt: number
+  /** 算假时间用（设计文档第 5 节） */
+  fakeTimeSeed: number
+}
+
+export interface ChapterRow {
+  id: string
+  bookId: string
+  /** 从 0 开始；有"开头"时它是 0 */
+  index: number
+  title: string
+  /** 本章原文，重新处理时重新切小块 */
+  rawText: string
+  isPreface: boolean
+  /** 一共几批，导入时算好 */
+  batchCount: number
+  /** 已经存好的批，从小到大；可能不连着（后面的批先好了） */
+  doneBatches: number[]
+  /** done = 每一批都存好了 */
+  status: 'pending' | 'done'
+  /** 上次停下的原因（连不上、Key 不对……）；存好一批就清掉 */
+  failReason?: AiErrorKind
+  /** 已经发进群里的条数；0 = 还没进群（计划 3 用） */
+  sentCount: number
+  /** 有一批是按原文发的 */
+  rawFallback: boolean
+}
+
+export interface CharacterRow {
+  id: string
+  bookId: string
+  name: string
+  aliases: string[]
+  /** 第几个出场的人物（从 0 数），皮肤按它挑底色；旁白也是 0，旁白的样子由皮肤单独定 */
+  colorIndex: number
+  isNarrator: boolean
+  /** 他的第一条消息在屏幕上出现过（防剧透，计划 3 用） */
+  seen: boolean
+}
+
+export type MessageKind = 'narration' | 'dialogue' | 'action' | 'mine' | 'pat'
+
+export interface MessageRow {
+  /** 自动编号 */
+  id: number
+  bookId: string
+  chapterId: string
+  /** AI 的消息：第几批 × 10000 + 批内第几条；你发的消息：它前面那条消息的 seq */
+  seq: number
+  /** AI 的消息是 0；你接在同一条后面发的消息依次是 1、2…… */
+  sub: number
+  unitIds: number[]
+  kind: MessageKind
+  text: string
+  /** 附在对白后面括号里的动作 */
+  action?: string
+  /** null = 某人 */
+  speakerId: string | null
+  /** pat：拍的是谁（第二版） */
+  targetId?: string
+  /** "继续"和跳章的 @ 消息：转圈 / 红色感叹号 */
+  sendState?: 'sending' | 'failed'
+}
+
+export type SendSpeed = 'slow' | 'normal' | 'fast' | 'instant'
+
+export interface SettingsRow {
+  /** 只有这一行 */
+  id: 'app'
+  ai: AiSettings
+  sendSpeed: SendSpeed
+  /** 一共用了多少 token */
+  usageTokens: number
+}
+
+/** 本机数据库（IndexedDB） */
+export class NovelDb extends Dexie {
+  declare books: EntityTable<BookRow, 'id'>
+  declare chapters: EntityTable<ChapterRow, 'id'>
+  declare characters: EntityTable<CharacterRow, 'id'>
+  declare messages: EntityTable<MessageRow, 'id'>
+  declare settings: EntityTable<SettingsRow, 'id'>
+
+  constructor(name = 'novelchat') {
+    super(name)
+    this.version(1).stores({
+      books: 'id, lastReadAt',
+      chapters: 'id, bookId, [bookId+index]',
+      characters: 'id, bookId',
+      messages: '++id, bookId, [chapterId+seq+sub]',
+      settings: 'id',
+    })
+  }
+}
+
+export const newId = (): string => crypto.randomUUID()
