@@ -3,7 +3,8 @@ export type Encoding = 'utf-8' | 'gbk' | 'utf-16le' | 'utf-16be'
 /** 超过 20MB 的文件不导入（需求 IMP-09） */
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
 
-export type ImportErrorReason = 'tooLarge' | 'empty' | 'notText'
+/** noSpace：手机存储空间不够（存数据库时才知道） */
+export type ImportErrorReason = 'tooLarge' | 'empty' | 'notText' | 'noSpace'
 
 export class ImportError extends Error {
   readonly reason: ImportErrorReason
