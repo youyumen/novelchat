@@ -3,7 +3,7 @@ import { PROBE_MESSAGES, type ChatMessage, type ChatResult } from '../../src/cor
 import { SYSTEM_PROMPT } from '../../src/core/ai/prompt'
 import { chaptersOf, messagesOf } from '../../src/db/queries'
 import { getSettings } from '../../src/db/settings'
-import { importBook } from '../../src/engine/books'
+import { deleteBook, importBook } from '../../src/engine/books'
 import { commitBatch } from '../../src/engine/commit'
 import { runBatch, type RunDeps } from '../../src/engine/runBatch'
 import { errReply, fileOf, freshDb, okReply, plainReply, scripted, withKey } from './helpers'
@@ -98,6 +98,21 @@ describe('runBatch', () => {
     expect(messages.length).toBeGreaterThan(1)
     expect(messages.map((m) => m.text).join('')).toBe(long)
     expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: true })
+  })
+
+  it('等回复的时候书被删了（解散群聊）：不报错，什么都不存', async () => {
+    const replies: ((m: ChatMessage[]) => ChatResult)[] = [bad, (m) => okReply(plainReply(m, '林晚'))]
+    for (const reply of replies) {
+      const { db, chapterId, deps } = await setup(SHORT)
+      const { bookId } = (await db.chapters.get(chapterId))!
+      const chat: RunDeps['chat'] = async (_ai, messages) => {
+        await deleteBook(db, bookId)
+        return reply(messages)
+      }
+      expect(await runBatch({ ...deps, chat }, chapterId, 0)).toEqual({ type: 'done' })
+      expect(await db.messages.count()).toBe(0)
+      expect(await db.characters.count()).toBe(0)
+    }
   })
 
   it('已经存好的批不再问 AI', async () => {

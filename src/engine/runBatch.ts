@@ -37,6 +37,7 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
   const fallback = async (): Promise<RunOutcome> => {
     await serialize(async () => {
       const [narrator] = await loadCharacters(db, chapter.bookId)
+      if (!narrator) return false // 书已经删了（解散了群聊）
       return commitBatch(db, chapterId, batch, { kind: 'fallback', messages: buildRawFallback(output, narrator!.id) })
     })
     return { type: 'done' }
@@ -64,6 +65,9 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
     await addUsage(db, reply.tokens)
     // 用存之前重新读出来的人物表：别的批可能刚加了同一个新人物
     const accepted = await serialize(async () => {
+      // 等回复的时候章节可能被删了（解散了群聊），或者这一批已经存好了：不用再存
+      const current = await db.chapters.get(chapterId)
+      if (!current || current.doneBatches.includes(batch)) return true
       const r = interpretReply(reply.content, output, await loadCharacters(db, chapter.bookId), newId)
       if (r.ok) await commitBatch(db, chapterId, batch, { kind: 'ai', output: r.output })
       return r.ok
