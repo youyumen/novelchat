@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { splitBatches } from '../../src/core/ai/batches'
+import { splitBatches, unitsOfBatch } from '../../src/core/ai/batches'
 import type { Unit } from '../../src/core/model'
+import { splitUnits } from '../../src/core/parse/units'
 
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
 
@@ -34,5 +35,13 @@ describe('splitBatches', () => {
     // 每段 3 块 × 150 字 = 450 字，共 12 段 5400 字
     const batches = splitBatches(makeUnits(12, 3, 150))
     expect(batches.map((b) => b.unitIds.length)).toEqual([6, 24, 6])
+  })
+})
+
+describe('unitsOfBatch', () => {
+  it('取出这一批要输出的小块和参考小块', () => {
+    const { output, context } = unitsOfBatch(splitUnits('甲。\n乙。\n丙。'), { unitIds: [3], contextIds: [1, 2] })
+    expect(output.map((u) => u.text)).toEqual(['丙。'])
+    expect(context.map((u) => u.text)).toEqual(['甲。', '乙。'])
   })
 })

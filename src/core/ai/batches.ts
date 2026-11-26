@@ -7,6 +7,8 @@ export const FIRST_BATCH_CHARS = 1000
 export const BATCH_CHARS = 4000
 /** 每批前面附上上一批最后几块，只供参考 */
 export const CONTEXT_UNITS = 5
+/** 发给 AI 的一批最多这么多字；超过的（比如整章只有一段、没有换行）直接按原文发，不硬拆 */
+export const MAX_AI_BATCH_CHARS = 8000
 
 export interface Batch {
   /** 这一批要 AI 输出的小块 */
@@ -15,7 +17,8 @@ export interface Batch {
   contextIds: number[]
 }
 
-const lengthOf = (units: Unit[]) => units.reduce((n, u) => n + u.text.length, 0)
+/** 一组小块一共多少字 */
+export const lengthOf = (units: Unit[]) => units.reduce((n, u) => n + u.text.length, 0)
 
 export function splitBatches(units: Unit[]): Batch[] {
   if (units.length === 0) return []
@@ -41,4 +44,11 @@ export function splitBatches(units: Unit[]): Batch[] {
     unitIds: batch.map((u) => u.id),
     contextIds: i === 0 ? [] : batches[i - 1]!.slice(-CONTEXT_UNITS).map((u) => u.id),
   }))
+}
+
+/** 取出一批要输出的小块和参考小块 */
+export function unitsOfBatch(units: Unit[], batch: Batch): { output: Unit[]; context: Unit[] } {
+  const byId = new Map(units.map((u) => [u.id, u]))
+  const pick = (ids: number[]) => ids.map((id) => byId.get(id)!)
+  return { output: pick(batch.unitIds), context: pick(batch.contextIds) }
 }
