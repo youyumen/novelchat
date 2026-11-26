@@ -1,0 +1,108 @@
+/**
+ * 用真实 AI 试跑一章，看识别效果。不进数据库；会花你 Key 里的钱。
+ * 用法：npx tsx scripts/try-chapter.ts <txt 文件> [第几章，从 0 数；不填就是第一个正文章节]
+ * Key 写在项目根目录的 .env.local（不进仓库），格式见 .env.example。结果写到 tests/private/out/。
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { lengthOf, MAX_AI_BATCH_CHARS, splitBatches, unitsOfBatch } from '../src/core/ai/batches'
+import { callChat, DEFAULT_AI, type AiSettings } from '../src/core/ai/chat'
+import { buildRawFallback } from '../src/core/ai/fallback'
+import { interpretReply } from '../src/core/ai/interpret'
+import { buildUserPrompt, SYSTEM_PROMPT } from '../src/core/ai/prompt'
+import { prepareImport } from '../src/core/import/prepare'
+import type { CharacterRef, MessageDraft } from '../src/core/model'
+import { splitUnits } from '../src/core/parse/units'
+import { fetchTransport } from '../src/platform/http'
+
+/** 读 .env.local：每行 名字=值，# 开头是注释 */
+function readEnv(path: string): Record<string, string> {
+  if (!existsSync(path)) return {}
+  const env: Record<string, string> = {}
+  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line)
+    if (m) env[m[1]!] = m[2]!.replace(/^(['"])(.*)\1$/, '$2')
+  }
+  return env
+}
+
+function fail(message: string): never {
+  console.error(message)
+  process.exit(1)
+}
+
+async function main(): Promise<void> {
+  const [file, indexArg] = process.argv.slice(2)
+  if (!file) fail('用法：npx tsx scripts/try-chapter.ts <txt 文件> [第几章，从 0 数]')
+  const env = readEnv('.env.local')
+  const ai: AiSettings = {
+    baseUrl: env.NOVELCHAT_AI_BASE_URL || DEFAULT_AI.baseUrl,
+    apiKey: env.NOVELCHAT_AI_KEY ?? '',
+    model: env.NOVELCHAT_AI_MODEL || DEFAULT_AI.model,
+  }
+  if (ai.apiKey.trim() === '') fail('.env.local 里没有 NOVELCHAT_AI_KEY（格式见 .env.example）')
+
+  const chapters = prepareImport(new Uint8Array(readFileSync(file)))
+  const chapter = indexArg === undefined ? (chapters.find((c) => !c.isPreface) ?? chapters[0]) : chapters[Number(indexArg)]
+  if (!chapter) fail(`没有这一章（一共 ${chapters.length} 章，从 0 数）`)
+
+  const units = splitUnits(chapter.text)
+  const narrator: CharacterRef = { id: 'narrator', name: '小助手', aliases: [], isNarrator: true }
+  const characters: CharacterRef[] = [narrator]
+  let nextId = 1
+  let tokens = 0
+  const lines: string[] = [`# ${chapter.title}`, '']
+  const batches = splitBatches(units)
+
+  for (const [b, spec] of batches.entries()) {
+    const { output, context } = unitsOfBatch(units, spec)
+    let messages: MessageDraft[] | null = null
+    if (lengthOf(output) > MAX_AI_BATCH_CHARS) lines.push(`> 第 ${b + 1} 批超过 ${MAX_AI_BATCH_CHARS} 字，不问 AI`, '')
+    for (let attempt = 1; attempt <= 2 && messages === null && lengthOf(output) <= MAX_AI_BATCH_CHARS; attempt++) {
+      const reply = await callChat(
+        ai,
+        [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: buildUserPrompt(characters, context, output) },
+        ],
+        fetchTransport,
+      )
+      if (!reply.ok) {
+        lines.push(`> 第 ${b + 1} 批第 ${attempt} 次请求失败：${reply.error.kind} ${reply.error.message ?? ''}`, '')
+        continue
+      }
+      tokens += reply.tokens
+      const r = interpretReply(reply.content, output, characters, () => `p${nextId++}`)
+      if (r.ok) {
+        characters.push(...r.output.newCharacters)
+        for (const u of r.output.aliasUpdates) {
+          const c = characters.find((x) => x.id === u.id)
+          if (c) c.aliases = u.aliases
+        }
+        messages = r.output.messages
+      } else {
+        lines.push(`> 第 ${b + 1} 批第 ${attempt} 次不合格：${r.reason}`, '', '```', reply.content, '```', '')
+      }
+    }
+    if (messages === null) {
+      lines.push(`> 第 ${b + 1} 批按原文发`, '')
+      messages = buildRawFallback(output, narrator.id)
+    }
+    const nameOf = (id: string | null) => (id === null ? '某人' : (characters.find((c) => c.id === id)?.name ?? '？'))
+    for (const m of messages) {
+      const text = m.kind === 'action' ? `（${m.text}）` : m.action ? `${m.text}（${m.action}）` : m.text
+      lines.push(`**${nameOf(m.speakerId)}**：${text.replace(/\n/g, ' / ')}`, '')
+    }
+    console.log(`第 ${b + 1}/${batches.length} 批好了`)
+  }
+
+  const people = characters.filter((c) => !c.isNarrator).map((c) => (c.aliases.length ? `${c.name}（${c.aliases.join('、')}）` : c.name))
+  lines.push('---', '', `人物：${people.join('，') || '（没有）'}`, '', `用量：${tokens} token`)
+  const outDir = join('tests', 'private', 'out')
+  mkdirSync(outDir, { recursive: true })
+  const outFile = join(outDir, `${basename(file).replace(/\.txt$/i, '')}-${chapter.index}.md`)
+  writeFileSync(outFile, lines.join('\n'))
+  console.log(`写好了：${outFile}`)
+}
+
+main().catch((e: unknown) => fail(String(e)))
