@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest'
+import { callChat, type AiSettings, type ChatMessage, type ChatResult, type Transport } from '../../src/core/ai/chat'
+import { chaptersOf, messagesOf } from '../../src/db/queries'
+import { importBook } from '../../src/engine/books'
+import { commitBatch, loadCharacters } from '../../src/engine/commit'
+import { Processor, RETRY_DELAYS_MS, type ProcessorEvent } from '../../src/engine/processor'
+import { errReply, fileOf, freshDb, okReply, outputLines, plainReply, TWO_BATCH_TEXT, withKey } from './helpers'
+
+type Handler = (messages: ChatMessage[]) => ChatResult | Promise<ChatResult>
+
+/** 假 AI：每次回复前等 5 毫秒，记下同时最多有几个请求 */
+function fakeAi(handler: Handler = (m) => okReply(plainReply(m))) {
+  const calls: ChatMessage[][] = []
+  const stats = { maxInFlight: 0 }
+  let inFlight = 0
+  const chat = async (_ai: AiSettings, messages: ChatMessage[]): Promise<ChatResult> => {
+    calls.push(messages)
+    stats.maxInFlight = Math.max(stats.maxInFlight, ++inFlight)
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      return await handler(messages)
+    } finally {
+      inFlight--
+    }
+  }
+  return { calls, stats, chat }
+}
+
+async function setup(text: string, handler?: Handler) {
+  const db = freshDb()
+  await withKey(db)
+  const bookId = await importBook(db, fileOf('书.txt', text), '群')
+  const ai = fakeAi(handler)
+  const sleeps: number[] = []
+  const processor = new Processor({
+    db,
+    chat: ai.chat,
+    sleep: async (ms) => {
+      sleeps.push(ms)
+    },
+  })
+  return { db, bookId, processor, ai, sleeps }
+}
+
+const ONE = '第一章\n正文。'
+/** 开头 + 13 章，每章一批（正文不能像标题） */
+const MANY = ['序言。', ...Array.from({ length: 13 }, (_, i) => `第${i + 1}章\n正文${i + 1}。\n“走吧。”`)].join('\n')
+const userText = (messages: ChatMessage[]) => messages.find((m) => m.role === 'user')?.content ?? ''
+
+describe('Processor', () => {
+  it('处理正在发的那一章和后面 10 章，开头和更后面的不动；同时最多 2 个请求', async () => {
+    const { db, bookId, processor, ai } = await setup(MANY)
+    const events: ProcessorEvent[] = []
+    processor.onChange((e) => events.push(e))
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect((await chaptersOf(db, bookId)).map((c) => c.status)).toEqual(['pending', ...Array<string>(11).fill('done'), 'pending', 'pending'])
+    expect(ai.calls).toHaveLength(11)
+    expect(ai.stats.maxInFlight).toBe(2)
+    expect(events.filter((e) => e.type === 'batch')).toHaveLength(11)
+    expect(processor.error).toBeNull()
+  })
+
+  it('同一章的两批同时处理；后面的批先好，消息照样按顺序', async () => {
+    const finished: number[] = []
+    const { db, bookId, processor } = await setup(`第一章\n${TWO_BATCH_TEXT}`, async (m) => {
+      const first = outputLines(m)[0]?.id === 1
+      if (first) await new Promise((resolve) => setTimeout(resolve, 30))
+      finished.push(first ? 0 : 1)
+      return okReply(plainReply(m))
+    })
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect(finished).toEqual([1, 0])
+    const [chapter] = await chaptersOf(db, bookId)
+    expect(chapter).toMatchObject({ status: 'done', doneBatches: [0, 1] })
+    expect([...new Set((await messagesOf(db, chapter!.id)).map((m) => m.unitIds[0]))]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  })
+
+  it('request 的章节先处理，好了才返回', async () => {
+    const { db, bookId, processor, ai } = await setup(MANY)
+    processor.setBook(bookId)
+    const chapters = await chaptersOf(db, bookId)
+    expect(await processor.request(chapters[13]!.id)).toEqual({ ok: true })
+    expect(ai.calls.slice(0, 3).some((m) => userText(m).includes('正文13。'))).toBe(true)
+    await processor.whenIdle()
+    expect((await chaptersOf(db, bookId)).map((c) => c.status).slice(12)).toEqual(['pending', 'done'])
+  })
+
+  it('两批同时认出同一个新人物，只存一个', async () => {
+    const { db, bookId, processor } = await setup(`第一章\n${TWO_BATCH_TEXT}`, (m) => okReply(plainReply(m, '林晚')))
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect((await loadCharacters(db, bookId)).map((c) => c.name)).toEqual(['小助手', '林晚'])
+  })
+
+  it('重新打开后接着做没做完的批', async () => {
+    const { db, bookId, processor, ai } = await setup(`第一章\n${TWO_BATCH_TEXT}`)
+    const [chapter] = await chaptersOf(db, bookId)
+    const [narrator] = await loadCharacters(db, bookId)
+    await commitBatch(db, chapter!.id, 0, { kind: 'fallback', messages: [{ unitIds: [1], kind: 'narration', text: '前', speakerId: narrator!.id }] })
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect(ai.calls).toHaveLength(1)
+    expect(userText(ai.calls[0]!)).toContain('【参考】')
+    expect(await db.chapters.get(chapter!.id)).toMatchObject({ status: 'done', doneBatches: [0, 1] })
+  })
+
+  it('连不上：隔 2、8、30 秒重试，还不行就停下并记下原因', async () => {
+    const { db, bookId, processor, ai, sleeps } = await setup(ONE, () => errReply('network'))
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect(sleeps).toEqual(RETRY_DELAYS_MS)
+    expect(ai.calls).toHaveLength(4)
+    expect(processor.error).toEqual({ kind: 'network' })
+    expect((await chaptersOf(db, bookId))[0]!.failReason).toBe('network')
+  })
+
+  it('Key 不对马上停下；resume 以后接着做', async () => {
+    let mode: 'auth' | 'ok' = 'auth'
+    const { db, bookId, processor, ai, sleeps } = await setup(ONE, (m) => (mode === 'auth' ? errReply('auth') : okReply(plainReply(m))))
+    const events: ProcessorEvent[] = []
+    processor.onChange((e) => events.push(e))
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect(processor.error).toEqual({ kind: 'auth' })
+    expect(sleeps).toEqual([])
+    expect(ai.calls).toHaveLength(1)
+
+    mode = 'ok'
+    processor.resume()
+    expect(processor.error).toBeNull()
+    await processor.whenIdle()
+    const [chapter] = await chaptersOf(db, bookId)
+    expect(chapter).toMatchObject({ status: 'done' })
+    expect(chapter!.failReason).toBeUndefined()
+    expect(events.filter((e) => e.type === 'status')).toHaveLength(2)
+  })
+
+  it('没填 Key：不发请求就停下；这时 request 返回原因', async () => {
+    const db = freshDb()
+    const bookId = await importBook(db, fileOf('书.txt', ONE), '群')
+    let sent = 0
+    const transport: Transport = async () => {
+      sent++
+      return { status: 200, text: '' }
+    }
+    const processor = new Processor({ db, chat: (ai, m) => callChat(ai, m, transport), sleep: async () => {} })
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect(processor.error).toEqual({ kind: 'noKey' })
+    const [chapter] = await chaptersOf(db, bookId)
+    expect(chapter!.failReason).toBe('noKey')
+    expect(await processor.request(chapter!.id)).toEqual({ ok: false, error: { kind: 'noKey' } })
+    expect(sent).toBe(0)
+  })
+
+  it('程序自己出错也停下，不会一直重试', async () => {
+    const { bookId, processor, ai } = await setup(ONE, () => {
+      throw new Error('坏了')
+    })
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect(processor.error).toMatchObject({ kind: 'internal' })
+    expect(ai.calls).toHaveLength(1)
+  })
+})

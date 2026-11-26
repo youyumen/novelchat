@@ -1,0 +1,233 @@
+import type { AiError, AiErrorKind } from '../core/ai/chat'
+import { chapterRange } from '../db/queries'
+import type { ChapterRow } from '../db/schema'
+import { runBatch, type RunDeps } from './runBatch'
+
+/** 最多同时这么多个请求（设计文档 6.5） */
+export const MAX_CONCURRENT = 2
+/** 正在发的那一章后面再预处理这么多章 */
+export const AHEAD_CHAPTERS = 10
+/** 连不上这类问题隔这么久重试；都失败了就停下 */
+export const RETRY_DELAYS_MS = [2000, 8000, 30000]
+/** 过一会儿可能就好了的问题；其他问题（Key 不对、余额不足、设置不对……）重试也没用 */
+const RETRYABLE: ReadonlySet<AiErrorKind> = new Set<AiErrorKind>(['network', 'timeout', 'rateLimit', 'server', 'badResponse'])
+
+/** batch：一章又存好了一批；status：停下了或者接着做了（看 error） */
+export type ProcessorEvent = { type: 'batch'; bookId: string; chapterId: string } | { type: 'status' }
+
+export type RequestResult = { ok: true } | { ok: false; error: AiError }
+
+export interface ProcessorDeps extends Omit<RunDeps, 'serialize'> {
+  sleep: (ms: number) => Promise<void>
+}
+
+interface Job {
+  chapterId: string
+  batch: number
+}
+
+const keyOf = (chapterId: string, batch: number) => `${chapterId}#${batch}`
+
+/**
+ * 预处理队列（设计文档 6.5）。一次只管一本书：先做 request() 要的章节，再做正在发的那一章和后面 10 章。
+ * 连不上就退避重试；还不行，或者 Key 不对这类问题，就停下（error 写明原因），等 resume()。
+ */
+export class Processor {
+  /** 停下的原因；null = 没停 */
+  error: AiError | null = null
+  private bookId: string | null = null
+  /** request() 要的章节，越靠前越先做 */
+  private urgent: string[] = []
+  private readonly running = new Set<string>()
+  private pumping = false
+  private pumpAgain = false
+  private readonly waiters = new Map<string, ((result: RequestResult) => void)[]>()
+  private idleWaiters: (() => void)[] = []
+  private readonly listeners = new Set<(event: ProcessorEvent) => void>()
+  /** serialize 用的队尾 */
+  private lock: Promise<unknown> = Promise.resolve()
+  private readonly deps: ProcessorDeps
+
+  constructor(deps: ProcessorDeps) {
+    this.deps = deps
+  }
+
+  /** 进度或状态变了就通知（界面用来刷新）；返回取消订阅的函数 */
+  onChange(listener: (event: ProcessorEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  /** 换一本书（null = 什么都不做）。正在跑的请求跑完照样存，不再为旧书开新的 */
+  setBook(bookId: string | null): void {
+    if (bookId === this.bookId) return
+    this.bookId = bookId
+    this.urgent = []
+    this.notifyAll({ ok: false, error: { kind: 'internal', message: '换了一本书' } })
+    this.pump()
+  }
+
+  /** 先处理这一章（跳章、点"继续"时用）。这一章每批都好了、或者停下了才返回 */
+  request(chapterId: string): Promise<RequestResult> {
+    if (this.bookId === null) return Promise.resolve({ ok: false, error: { kind: 'internal', message: '没有打开的书' } })
+    this.urgent = [chapterId, ...this.urgent.filter((id) => id !== chapterId)]
+    const result = new Promise<RequestResult>((resolve) => {
+      this.waiters.set(chapterId, [...(this.waiters.get(chapterId) ?? []), resolve])
+    })
+    this.resume()
+    return result
+  }
+
+  /** 清掉停下的原因，接着处理（设置改了、联网了、点了重试、正在发的章节变了） */
+  resume(): void {
+    if (this.error) {
+      this.error = null
+      this.emit({ type: 'status' })
+    }
+    this.pump()
+  }
+
+  /** 没有要开的、也没有在跑的请求时返回（测试用） */
+  whenIdle(): Promise<void> {
+    return new Promise((resolve) => {
+      this.idleWaiters.push(resolve)
+      this.checkIdle()
+    })
+  }
+
+  private emit(event: ProcessorEvent): void {
+    for (const listener of this.listeners) listener(event)
+  }
+
+  /** 让任务一个接一个跑（前一个出错不影响后一个） */
+  private serialize<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.lock.then(task)
+    this.lock = result.catch(() => undefined)
+    return result
+  }
+
+  /** 有空位就开新请求。同一时间只有一个 fill 在跑；跑的时候又有变化，跑完再来一遍 */
+  private pump(): void {
+    if (this.pumping) {
+      this.pumpAgain = true
+      return
+    }
+    this.pumping = true
+    this.pumpAgain = false
+    void this.fill()
+      .catch((e: unknown) => this.stop({ kind: 'internal', message: String(e) }))
+      .finally(() => {
+        this.pumping = false
+        if (this.pumpAgain) this.pump()
+        else this.checkIdle()
+      })
+  }
+
+  private async fill(): Promise<void> {
+    while (!this.error && this.running.size < MAX_CONCURRENT) {
+      const job = await this.nextJob()
+      if (!job || this.error) return
+      this.start(job)
+    }
+  }
+
+  /** 下一批要处理的：先 request() 要的章节，再正在发的那一章和后面 10 章；每章从前往后 */
+  private async nextJob(): Promise<Job | null> {
+    const bookId = this.bookId
+    if (bookId === null) return null
+    const { db } = this.deps
+    const urgentIds = [...this.urgent]
+    const book = await db.books.get(bookId)
+    const active = book ? await db.chapters.get(book.activeChapterId) : undefined
+    const ahead = active ? await chapterRange(db, bookId, active.index, active.index + AHEAD_CHAPTERS) : []
+    const urgent = await db.chapters.bulkGet(urgentIds)
+    if (bookId !== this.bookId) return null
+
+    const candidates: ChapterRow[] = []
+    urgentIds.forEach((id, i) => {
+      const chapter = urgent[i]
+      if (chapter && chapter.bookId === bookId) candidates.push(chapter)
+      else this.finish(id, { ok: false, error: { kind: 'internal', message: '找不到这一章' } })
+    })
+    for (const chapter of [...candidates, ...ahead]) {
+      if (chapter.status === 'done') {
+        this.finish(chapter.id, { ok: true })
+        continue
+      }
+      for (let batch = 0; batch < chapter.batchCount; batch++) {
+        if (!chapter.doneBatches.includes(batch) && !this.running.has(keyOf(chapter.id, batch))) return { chapterId: chapter.id, batch }
+      }
+    }
+    return null
+  }
+
+  private start(job: Job): void {
+    const key = keyOf(job.chapterId, job.batch)
+    this.running.add(key)
+    void this.run(job).finally(() => {
+      this.running.delete(key)
+      this.pump()
+    })
+  }
+
+  private async run({ chapterId, batch }: Job): Promise<void> {
+    const { db, chat, sleep } = this.deps
+    const deps: RunDeps = { db, chat, serialize: (task) => this.serialize(task) }
+    try {
+      for (let retry = 0; ; retry++) {
+        const outcome = await runBatch(deps, chapterId, batch)
+        if (outcome.type === 'done') break
+        if (RETRYABLE.has(outcome.error.kind) && retry < RETRY_DELAYS_MS.length) {
+          await sleep(RETRY_DELAYS_MS[retry]!)
+          if (this.error) return // 别的请求已经让队列停下了
+          continue
+        }
+        await db.chapters.update(chapterId, { failReason: outcome.error.kind })
+        this.stop(outcome.error)
+        return
+      }
+      const chapter = await db.chapters.get(chapterId)
+      if (!chapter) return
+      this.emit({ type: 'batch', bookId: chapter.bookId, chapterId })
+      if (chapter.status === 'done') this.finish(chapterId, { ok: true })
+    } catch (e) {
+      this.stop({ kind: 'internal', message: String(e) })
+    }
+  }
+
+  /** 停下：记下第一个原因，等着的 request() 都返回这个原因 */
+  private stop(error: AiError): void {
+    const reason = this.error ?? error
+    if (!this.error) {
+      this.error = reason
+      this.emit({ type: 'status' })
+    }
+    this.notifyAll({ ok: false, error: reason })
+  }
+
+  /** 这一章好了（或者找不到了）：不再优先，告诉等它的 request() */
+  private finish(chapterId: string, result: RequestResult): void {
+    this.urgent = this.urgent.filter((id) => id !== chapterId)
+    this.notify(chapterId, result)
+  }
+
+  private notify(chapterId: string, result: RequestResult): void {
+    const list = this.waiters.get(chapterId)
+    if (!list) return
+    this.waiters.delete(chapterId)
+    for (const resolve of list) resolve(result)
+  }
+
+  private notifyAll(result: RequestResult): void {
+    for (const chapterId of [...this.waiters.keys()]) this.notify(chapterId, result)
+  }
+
+  private checkIdle(): void {
+    if (this.pumping || this.running.size > 0) return
+    const list = this.idleWaiters
+    this.idleWaiters = []
+    for (const resolve of list) resolve()
+  }
+}
