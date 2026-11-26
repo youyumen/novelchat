@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { callChat, type AiSettings, type ChatMessage, type ChatResult, type Transport } from '../../src/core/ai/chat'
 import { chaptersOf, messagesOf } from '../../src/db/queries'
 import { importBook } from '../../src/engine/books'
@@ -85,6 +85,40 @@ describe('Processor', () => {
     expect(ai.calls.slice(0, 3).some((m) => userText(m).includes('正文13。'))).toBe(true)
     await processor.whenIdle()
     expect((await chaptersOf(db, bookId)).map((c) => c.status).slice(12)).toEqual(['pending', 'done'])
+  })
+
+  it('request 已经好了的章节马上返回，不用等正在跑的请求', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { db, bookId, processor, ai } = await setup(MANY, async (m) => {
+      await gate
+      return okReply(plainReply(m))
+    })
+    const chapters = await chaptersOf(db, bookId)
+    const [narrator] = await loadCharacters(db, bookId)
+    await commitBatch(db, chapters[2]!.id, 0, { kind: 'fallback', messages: [{ unitIds: [1], kind: 'narration', text: '好了', speakerId: narrator!.id }] })
+    processor.setBook(bookId)
+    await vi.waitFor(() => expect(ai.calls).toHaveLength(2))
+    expect(await processor.request(chapters[2]!.id)).toEqual({ ok: true })
+    expect(ai.calls).toHaveLength(2)
+    release()
+    await processor.whenIdle()
+  })
+
+  it('换了一本书：旧书的请求不再重试，它的错误也不让队列停下', async () => {
+    const db = freshDb()
+    await withKey(db)
+    const a = await importBook(db, fileOf('a.txt', ONE), '群')
+    const b = await importBook(db, fileOf('b.txt', '第一章\n别的书。'), '群')
+    const ai = fakeAi((m) => (userText(m).includes('正文。') ? errReply('network') : okReply(plainReply(m))))
+    const processor: Processor = new Processor({ db, chat: ai.chat, sleep: async () => processor.setBook(b) })
+    processor.setBook(a)
+    await processor.whenIdle()
+    expect(processor.error).toBeNull()
+    expect(ai.calls.filter((m) => userText(m).includes('正文。'))).toHaveLength(1)
+    expect((await chaptersOf(db, b))[0]).toMatchObject({ status: 'done' })
   })
 
   it('两批同时认出同一个新人物，只存一个', async () => {

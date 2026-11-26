@@ -22,6 +22,7 @@ export interface ProcessorDeps extends Omit<RunDeps, 'serialize'> {
 }
 
 interface Job {
+  bookId: string
   chapterId: string
   batch: number
 }
@@ -60,7 +61,10 @@ export class Processor {
     }
   }
 
-  /** 换一本书（null = 什么都不做）。正在跑的请求跑完照样存，不再为旧书开新的 */
+  /**
+   * 换一本书（null = 什么都不做）。正在跑的请求跑完照样存，但不再为旧书开新的、也不再重试。
+   * 停下的状态不变（设置页还要显示原因）；要重试调 resume()。
+   */
   setBook(bookId: string | null): void {
     if (bookId === this.bookId) return
     this.bookId = bookId
@@ -98,7 +102,13 @@ export class Processor {
   }
 
   private emit(event: ProcessorEvent): void {
-    for (const listener of this.listeners) listener(event)
+    for (const listener of this.listeners) {
+      try {
+        listener(event)
+      } catch (e) {
+        console.error('Processor 的监听函数出错', e) // 界面的问题不能让队列停下
+      }
+    }
   }
 
   /** 让任务一个接一个跑（前一个出错不影响后一个） */
@@ -126,9 +136,10 @@ export class Processor {
   }
 
   private async fill(): Promise<void> {
-    while (!this.error && this.running.size < MAX_CONCURRENT) {
+    // 没有空位也要看一遍：request() 要的章节可能已经好了，要马上告诉它，不能等正在跑的请求
+    while (!this.error) {
       const job = await this.nextJob()
-      if (!job || this.error) return
+      if (!job || this.error || this.running.size >= MAX_CONCURRENT) return
       this.start(job)
     }
   }
@@ -157,7 +168,7 @@ export class Processor {
         continue
       }
       for (let batch = 0; batch < chapter.batchCount; batch++) {
-        if (!chapter.doneBatches.includes(batch) && !this.running.has(keyOf(chapter.id, batch))) return { chapterId: chapter.id, batch }
+        if (!chapter.doneBatches.includes(batch) && !this.running.has(keyOf(chapter.id, batch))) return { bookId, chapterId: chapter.id, batch }
       }
     }
     return null
@@ -172,7 +183,7 @@ export class Processor {
     })
   }
 
-  private async run({ chapterId, batch }: Job): Promise<void> {
+  private async run({ bookId, chapterId, batch }: Job): Promise<void> {
     const { db, chat, sleep } = this.deps
     const deps: RunDeps = { db, chat, serialize: (task) => this.serialize(task) }
     try {
@@ -181,11 +192,11 @@ export class Processor {
         if (outcome.type === 'done') break
         if (RETRYABLE.has(outcome.error.kind) && retry < RETRY_DELAYS_MS.length) {
           await sleep(RETRY_DELAYS_MS[retry]!)
-          if (this.error) return // 别的请求已经让队列停下了
+          if (this.error || this.bookId !== bookId) return // 别的请求已经让队列停下了，或者换了一本书
           continue
         }
         await db.chapters.update(chapterId, { failReason: outcome.error.kind })
-        this.stop(outcome.error)
+        if (this.bookId === bookId) this.stop(outcome.error) // 旧书的问题不让新书停下
         return
       }
       const chapter = await db.chapters.get(chapterId)
