@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest'
+import { interpretReply } from '../../src/core/ai/interpret'
+import { buildUserPrompt, PROMPT_EXAMPLE, SYSTEM_PROMPT } from '../../src/core/ai/prompt'
+import { splitUnits } from '../../src/core/parse/units'
+import { LINWAN, NARRATOR } from './fixtures'
+
+describe('buildUserPrompt', () => {
+  it('人物表、参考、原文三部分；每块一行带编号，引号照原样，段落之间空一行', () => {
+    const units = splitUnits('林晚推开门。\n“走吧，”陈默说，“天黑了。”')
+    const chenmo = { id: 'c2', name: '陈默', aliases: ['小默', '陈先生'], isNarrator: false }
+    expect(buildUserPrompt([NARRATOR, LINWAN, chenmo], units.slice(0, 1), units.slice(1))).toBe(
+      [
+        '【人物表】',
+        '林晚',
+        '陈默（别名：小默、陈先生）',
+        '',
+        '【参考】（上一批最后几块，只看不输出）',
+        '[1] 林晚推开门。',
+        '',
+        '【原文】',
+        '[2] “走吧，”',
+        '[3] 陈默说，',
+        '[4] “天黑了。”',
+      ].join('\n'),
+    )
+  })
+
+  it('还没有人物、也没有参考块时', () => {
+    expect(buildUserPrompt([NARRATOR], [], splitUnits('甲。\n乙。'))).toBe('【人物表】\n（还没有）\n\n【原文】\n[1] 甲。\n\n[2] 乙。')
+  })
+})
+
+describe('SYSTEM_PROMPT', () => {
+  it('里面的例子能通过程序检查', () => {
+    const r = interpretReply(PROMPT_EXAMPLE.reply, splitUnits(PROMPT_EXAMPLE.source), [NARRATOR, LINWAN], () => 'c2')
+    expect(r.ok).toBe(true)
+  })
+
+  it('带着例子的输入和输出，要求只输出 JSON', () => {
+    expect(SYSTEM_PROMPT).toContain(PROMPT_EXAMPLE.input)
+    expect(SYSTEM_PROMPT).toContain(PROMPT_EXAMPLE.reply)
+    expect(SYSTEM_PROMPT).toContain('只输出一个 JSON 对象')
+  })
+})
