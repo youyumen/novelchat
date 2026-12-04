@@ -15,6 +15,20 @@ describe('splitChapters', () => {
     expect(chapters.map((c) => c.title)).toEqual(['第一话　「难道是：异世界」', '第十一话 离别', '外传　「母亲」'])
   })
 
+  it('目录：开头后面的标题后来又出现一次，算目录；目录下面的短文字（题词）并进"开头"', () => {
+    const text = ['书名', '第一话 初遇', '第二话　离别', '眼前是悬崖。', '第一话　初遇', '甲。', '第二话 离别', '乙。'].join('\n')
+    expect(splitChapters(text).map((c) => [c.index, c.title, c.text, c.isPreface])).toEqual([
+      [0, '开头', '书名\n眼前是悬崖。', true],
+      [1, '第一话　初遇', '甲。', false],
+      [2, '第二话 离别', '乙。', false],
+    ])
+  })
+
+  it('标题重复、但下面的文字很长（分卷以后章节号从头数），不算目录', () => {
+    const body = '字'.repeat(600)
+    expect(splitChapters(['第一章 初遇', body, '第一章 初遇', '乙。'].join('\n')).map((c) => c.title)).toEqual(['第一章 初遇', '第一章 初遇'])
+  })
+
   it('序章、楔子、引子、尾声也是标题；没有开头时第一章的 index 是 0', () => {
     const chapters = splitChapters('序章\n甲。\n楔子\n乙。\n引子\n丙。\n尾声\n丁。')
     expect(chapters.map((c) => [c.index, c.title])).toEqual([[0, '序章'], [1, '楔子'], [2, '引子'], [3, '尾声']])

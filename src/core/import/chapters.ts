@@ -4,6 +4,8 @@ import type { RawChapter } from '../model'
 export const SEGMENT_CHARS = 5000
 /** 超过这个长度的行不当成章节标题 */
 export const MAX_HEADING_CHARS = 30
+/** 目录里的一项下面最多有这么多字（题词、译者之类）；再多就是正文 */
+export const MAX_TOC_CHARS = 500
 
 const NUM = '0-9０-９零〇一二三四五六七八九十百千万两'
 const HEADING = new RegExp(`^(?:正文\\s*)?(?:第\\s*[${NUM}]+\\s*[章节回卷集部篇话]|序章|楔子|引子|尾声|番外|外传|后记)`)
@@ -37,6 +39,17 @@ export function splitChapters(text: string): RawChapter[] {
     else preface.push(line)
   }
   if (found.length === 0) return toChapters(segmentDrafts(preface))
+
+  // 目录：最前面的标题后来又出现一次，下面的文字又很短（目录最后一项下面常跟着题词、译者），是目录里的。
+  // 目录项不成章，下面的文字并进"开头"。文字长的不算：分卷的书章节号会从头数，标题会重复
+  const sameTitle = (a: string, b: string) => a.replace(/\s/g, '') === b.replace(/\s/g, '')
+  while (found.length > 1) {
+    const first = found[0]!
+    const chars = first.lines.reduce((n, line) => n + line.length, 0)
+    if (chars > MAX_TOC_CHARS || !found.slice(1).some((d) => sameTitle(d.title, first.title))) break
+    preface.push(...first.lines)
+    found.shift()
+  }
 
   const drafts: Draft[] = []
   const prefaceChars = preface.reduce((n, line) => n + line.length, 0)
