@@ -101,8 +101,15 @@ export class Processor {
     this.pump()
   }
 
-  /** 正在发的那一章变了：按新的范围（这一章 + 后面 10 章）接着预处理。停下了不重试，退避等待也不叫醒（只有 resume() 会，设计文档 6.5） */
-  refresh(): void {
+  /**
+   * 正在发的那一章变了：按新的范围（这一章 + 后面 10 章）接着预处理。
+   * 之前 request() 要的别的章节不再优先（跳章跳过去的，设计文档 6.7），等它们的 request() 返回"取消"；已经在跑的批照样跑完。
+   * 停下了不重试，退避等待也不叫醒（只有 resume() 会，设计文档 6.5）
+   */
+  refresh(activeChapterId: string): void {
+    const dropped = this.urgent.filter((id) => id !== activeChapterId)
+    this.urgent = this.urgent.filter((id) => id === activeChapterId)
+    for (const id of dropped) this.notify(id, { ok: false, error: { kind: 'cancelled', message: '换了一章' } })
     this.pump()
   }
 

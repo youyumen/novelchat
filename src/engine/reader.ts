@@ -278,6 +278,7 @@ export class Reader {
       if (!chapter || !message || message.sendState !== 'failed') return
       if (chapter.status === 'done') {
         await this.setSendState(message, undefined) // 已经好了（比如联网后自己接着做完了）
+        this.rushChapterId = chapter.id
       } else {
         await this.setSendState(message, 'sending')
         this.rushChapterId = chapter.id
@@ -406,7 +407,7 @@ export class Reader {
     this.rushChapterId = null
     await this.loadMessages(chapter.id)
     await this.deps.db.books.update(book.id, { activeChapterId: chapter.id })
-    this.deps.queue.refresh() // 预处理按新的"正在发的那一章 + 后面 10 章"来
+    this.deps.queue.refresh(chapter.id) // 预处理按新的"正在发的那一章 + 后面 10 章"来
     this.emit()
     this.schedule()
   }

@@ -59,6 +59,8 @@ export class FakeQueue implements ReaderQueue {
   books: (string | null)[] = []
   requests: string[] = []
   refreshes = 0
+  /** refresh() 收到的"正在发的那一章" */
+  refreshed: string[] = []
   private readonly listeners = new Set<(event: ProcessorEvent) => void>()
   private readonly waiting = new Map<string, ((result: RequestResult) => void)[]>()
 
@@ -71,8 +73,9 @@ export class FakeQueue implements ReaderQueue {
     return new Promise((resolve) => this.waiting.set(chapterId, [...(this.waiting.get(chapterId) ?? []), resolve]))
   }
 
-  refresh(): void {
+  refresh(activeChapterId: string): void {
     this.refreshes++
+    this.refreshed.push(activeChapterId)
   }
 
   onChange(listener: (event: ProcessorEvent) => void): () => void {

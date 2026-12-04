@@ -224,12 +224,12 @@ describe('Processor', () => {
   })
 
   it('停下以后 refresh()：原因还在，也不重试', async () => {
-    const { bookId, processor, ai } = await setup(ONE, () => errReply('auth'))
+    const { db, bookId, processor, ai } = await setup(ONE, () => errReply('auth'))
     processor.setBook(bookId)
     await processor.whenIdle()
     expect(ai.calls).toHaveLength(1)
 
-    processor.refresh()
+    processor.refresh((await chaptersOf(db, bookId))[0]!.id)
     await processor.whenIdle()
     expect(processor.error).toEqual({ kind: 'auth' })
     expect(ai.calls).toHaveLength(1)
@@ -252,7 +252,7 @@ describe('Processor', () => {
     })
     processor.setBook(bookId)
     await vi.waitFor(() => expect(sleeps).toEqual([2000]))
-    processor.refresh()
+    processor.refresh((await chaptersOf(db, bookId))[0]!.id)
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(ai.calls).toHaveLength(1)
 
@@ -270,9 +270,23 @@ describe('Processor', () => {
     expect(chapters[12]!.status).toBe('pending')
 
     await db.books.update(bookId, { activeChapterId: chapters[12]!.id })
-    processor.refresh()
+    processor.refresh(chapters[12]!.id)
     await processor.whenIdle()
     expect((await chaptersOf(db, bookId)).map((c) => c.status).slice(12)).toEqual(['done', 'done'])
+  })
+
+  it('refresh 换了章：之前 request 的别的章节不再优先，它的 request 返回"取消"', async () => {
+    const { db, bookId, processor, ai } = await setup(MANY)
+    const chapters = await chaptersOf(db, bookId)
+    await db.books.update(bookId, { activeChapterId: chapters[2]!.id })
+    processor.setBook(bookId)
+    const asked = processor.request(chapters[13]!.id) // 先要最后一章，不在正在发的这一章 + 后面 10 章里
+    processor.refresh(chapters[2]!.id) // 马上换章了
+    expect(await asked).toEqual({ ok: false, error: { kind: 'cancelled', message: '换了一章' } })
+    await processor.whenIdle()
+    expect(ai.calls.some((m) => userText(m).includes('正文13。'))).toBe(false)
+    expect((await chaptersOf(db, bookId))[13]!.status).toBe('pending')
+    expect((await chaptersOf(db, bookId)).map((c) => c.status).slice(2, 13)).toEqual(Array<string>(11).fill('done'))
   })
 
   it('换书会叫醒旧书的退避等待，不再占着名额', async () => {

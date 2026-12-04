@@ -164,6 +164,25 @@ describe('Reader：继续', () => {
 })
 
 describe('Reader：重新打开', () => {
+  it('重新打开后感叹号那一章已经生成好了：点一下去掉感叹号，生成好的马上发，不再按速度等', async () => {
+    const { db, bookId, chapters, clock, queue, reader, settle } = await setup(THREE)
+    const id = chapters[0]!.id
+    await reader.open(bookId)
+    await reader.send('继续')
+    queue.finish(id, { ok: false, error: { kind: 'network' } })
+    await settle()
+    await reader.close() // 关掉 App
+    await fillBatch(db, id, 0, ['夜深了。'])
+
+    const again = new Reader({ db, queue, clock })
+    await again.open(bookId)
+    expect(shown(again)).toEqual(['【第一章 夜】', '我:继续 !'])
+    await again.retry((await messagesOf(db, id))[0]!.id)
+    await again.settled()
+    expect(shown(again)).toEqual(['【第一章 夜】', '我:继续', '夜深了。'])
+    expect(clock.waits).toEqual([])
+  })
+
   it('上次"继续"还在转圈：接着要，生成好了马上发', async () => {
     const { db, bookId, chapters, clock, queue, reader } = await setup(THREE)
     const id = chapters[0]!.id
