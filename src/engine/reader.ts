@@ -74,6 +74,11 @@ export class Reader {
     return this.book?.id ?? null
   }
 
+  /** 打开着的书的群名；没有是 null */
+  get groupName(): string | null {
+    return this.book?.groupName ?? null
+  }
+
   /** 消息速度（所有书共用） */
   get speed(): SendSpeed {
     return this.speedNow
