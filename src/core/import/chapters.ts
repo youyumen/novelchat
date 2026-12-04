@@ -9,7 +9,9 @@ export const MAX_TOC_CHARS = 500
 
 const NUM = '0-9０-９零〇一二三四五六七八九十百千万两'
 /** 括号里（第 1 组）是去掉"正文"以后的那部分，headingLabel 用 */
-const HEADING = new RegExp(`^(?:正文\\s*)?(第\\s*[${NUM}]+\\s*[章节回卷集部篇话]|序章|楔子|引子|尾声|番外|外传|后记)`)
+const HEADING = new RegExp(`^(?:正文\\s*)?(第\\s*[${NUM}]+\\s*[章节回卷集部篇话]|序章|楔子|引子|尾声|番外\\s*[${NUM}]*|外传\\s*[${NUM}]*|后记)`)
+/** 卷标题后面跟着的"第五章"，headingLabel 找它 */
+const CHAPTER_AFTER_VOLUME = new RegExp(`第\\s*[${NUM}]+\\s*[章节回话]`)
 
 /** 去掉每行首尾的空白（trim 也会去掉全角空格），丢掉空行 */
 export function cleanLines(text: string): string[] {
@@ -23,9 +25,19 @@ export function isHeading(line: string): boolean {
   return line.length <= MAX_HEADING_CHARS && HEADING.test(line)
 }
 
-/** 标题里"第一话""第3章""序章"这部分（去掉"正文"和空白）；不是这种标题（开头、第 N 段）就是整个标题 */
+/**
+ * 标题里"第一话""第3章""序章""番外一"这部分（去掉"正文"和空白）；不是这种标题（开头、第 N 段）就是整个标题。
+ * 标题是"第一卷 第一章 少年"这种卷号加章号的，返回"第一卷第一章"，不然一卷里每章的书签都一样
+ */
 export function headingLabel(title: string): string {
-  return HEADING.exec(title)?.[1]?.replace(/\s/g, '') ?? title
+  const match = HEADING.exec(title)
+  if (!match) return title
+  const label = match[1]!.replace(/\s/g, '')
+  if (/[卷集部篇]$/.test(label)) {
+    const chapter = CHAPTER_AFTER_VOLUME.exec(title.slice(match[0].length))
+    if (chapter) return label + chapter[0].replace(/\s/g, '')
+  }
+  return label
 }
 
 interface Draft {

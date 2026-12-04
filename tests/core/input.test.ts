@@ -15,6 +15,12 @@ describe('parseInput', () => {
     expect(parseInput('@所有人 从第30章开始')).toBe('remark') // 打字跳章是第二版
     expect(parseInput('  ')).toBeNull()
   })
+
+  it('"constructor"这类对象自带的名字也是感言', () => {
+    for (const word of ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__']) {
+      expect(parseInput(word)).toBe('remark')
+    }
+  })
 })
 
 describe('headingLabel', () => {
@@ -22,6 +28,21 @@ describe('headingLabel', () => {
     expect(headingLabel('第一话　「难道是：异世界」')).toBe('第一话')
     expect(headingLabel('正文 第 3 章 夜谈')).toBe('第3章')
     expect(headingLabel('序章')).toBe('序章')
+  })
+
+  it('带卷号的标题：卷号加章号，每章的书签才不一样', () => {
+    expect(headingLabel('第一卷 第一章 少年')).toBe('第一卷第一章')
+    expect(headingLabel('第1卷第3章 夜谈')).toBe('第1卷第3章')
+    expect(headingLabel('正文 第二卷 第五章 夜谈')).toBe('第二卷第五章')
+  })
+
+  it('只有卷号的标题还是卷号', () => {
+    expect(headingLabel('第一卷 风起')).toBe('第一卷')
+  })
+
+  it('番外和外传带上后面的编号', () => {
+    expect(headingLabel('番外一 xx')).toBe('番外一')
+    expect(headingLabel('外传 2')).toBe('外传2')
   })
 
   it('不是这种标题就用整个标题', () => {
@@ -34,5 +55,6 @@ describe('bookmarkText', () => {
   it('跳章的书签消息', () => {
     expect(bookmarkText('第三十章 夜谈')).toBe('@所有人 从第三十章开始')
     expect(bookmarkText('第 2 段')).toBe('@所有人 从第 2 段开始')
+    expect(bookmarkText('第一卷 第一章 少年')).toBe('@所有人 从第一卷第一章开始')
   })
 })
