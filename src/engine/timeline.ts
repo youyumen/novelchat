@@ -1,0 +1,111 @@
+import type { ChapterRow, MessageRow, ReadPosition } from '../db/schema'
+import { readyBatchCount, SEQ_STRIDE } from './commit'
+
+/** 聊天记录里的一项：章节分隔条（假时间，点一下显示章节名）、进群提示、消息 */
+export type TimelineItem =
+  | { type: 'divider'; chapterId: string; title: string; time: number }
+  | { type: 'join'; characterId: string }
+  | { type: 'message'; message: MessageRow }
+
+/**
+ * 一章里现在能发的条数（设计文档 6.5、6.6）：从第 0 批起连着存好的几批的消息，加上你发的消息。
+ * 消息按 seq、sub 排好以后，它们正好在最前面。
+ */
+export function readyCount(chapter: ChapterRow, messages: MessageRow[]): number {
+  const limit = readyBatchCount(chapter) * SEQ_STRIDE
+  return messages.filter((m) => m.kind === 'mine' || m.seq < limit).length
+}
+
+/** 整章都生成好了，也都发出去了 */
+export function fullySent(chapter: ChapterRow, messages: MessageRow[]): boolean {
+  return chapter.status === 'done' && chapter.sentCount >= messages.length
+}
+
+/** 按字数算等多久时的字数：消息文字加上括号里的动作 */
+export const charsOf = (m: MessageRow): number => m.text.length + (m.action?.length ?? 0)
+
+/** 显示范围（设计文档 6.7）：已经进群、而且不排在正在发的那一章后面的章节，按书里的顺序 */
+export function visibleChapters(chapters: ChapterRow[], activeIndex: number): ChapterRow[] {
+  return chapters.filter((c) => c.sentCount > 0 && c.index <= activeIndex).sort((a, b) => a.index - b.index)
+}
+
+/**
+ * 聊天记录（设计文档第 5 节"显示时计算"）：每章开头一个分隔条，然后是这一章已经发出的消息；
+ * 每个人物在显示的消息里最早一条之前，加一条进群提示（旁白、某人、你自己没有）。
+ * chapters：要显示的章节（visibleChapters 的结果）；messagesOf：一章的全部消息，按 seq、sub 排好；times：每章的假时间，按 index 取
+ */
+export function buildTimeline(
+  chapters: ChapterRow[],
+  messagesOf: (chapterId: string) => MessageRow[],
+  times: number[],
+  narratorId: string,
+): TimelineItem[] {
+  const items: TimelineItem[] = []
+  const joined = new Set<string>()
+  for (const chapter of chapters) {
+    items.push({ type: 'divider', chapterId: chapter.id, title: chapter.title, time: times[chapter.index] ?? 0 })
+    for (const message of messagesOf(chapter.id).slice(0, chapter.sentCount)) {
+      const who = message.kind === 'mine' ? null : message.speakerId
+      if (who !== null && who !== narratorId && !joined.has(who)) {
+        joined.add(who)
+        items.push({ type: 'join', characterId: who })
+      }
+      items.push({ type: 'message', message })
+    }
+  }
+  return items
+}
+
+/**
+ * 右下角"N 条新消息"（需求 READ-12）：读到的那条消息所在的章节里，后面已经发出的条数（不算你自己发的）；
+ * 已经读到这一章最后一条时，算下一章已经发出的条数。lastId：点一下跳到的消息（那一章已经发出的最后一条）。
+ * 还没读过（readMessageId 是 null）就从第一章开头算。
+ */
+export function unreadBelow(items: TimelineItem[], readMessageId: number | null): { count: number; lastId: number | null } {
+  const messages = items.flatMap((item) => (item.type === 'message' ? [item.message] : []))
+  const none = { count: 0, lastId: null }
+  if (messages.length === 0) return none
+  const readAt = readMessageId === null ? -1 : messages.findIndex((m) => m.id === readMessageId)
+  const countIn = (chapterId: string) => {
+    let count = 0
+    let lastId = 0
+    messages.forEach((m, i) => {
+      if (m.chapterId !== chapterId) return
+      lastId = m.id
+      if (i > readAt && m.kind !== 'mine') count++
+    })
+    return { count, lastId }
+  }
+  const chapterIds = [...new Set(messages.map((m) => m.chapterId))]
+  const current = readAt === -1 ? chapterIds[0]! : messages[readAt]!.chapterId
+  const here = countIn(current)
+  if (here.count > 0) return here
+  const next = chapterIds[chapterIds.indexOf(current) + 1]
+  const there = next === undefined ? null : countIn(next)
+  return there && there.count > 0 ? there : none
+}
+
+/**
+ * 读到哪里（设计文档第 5 节）：用原文小块编号记，AI 重新处理后也能找回。
+ * 你发的消息没有小块，用它前面最近一条有小块的消息；前面没有就记 0（这一章开头）。
+ * chapterMessages：这一章的消息，按 seq、sub 排好
+ */
+export function positionOf(message: MessageRow, chapterMessages: MessageRow[]): ReadPosition {
+  for (let i = chapterMessages.findIndex((m) => m.id === message.id); i >= 0; i--) {
+    const m = chapterMessages[i]!
+    if (m.unitIds.length > 0) return { chapterId: message.chapterId, unitId: Math.max(...m.unitIds) }
+  }
+  return { chapterId: message.chapterId, unitId: 0 }
+}
+
+/**
+ * 找回读到的那条消息：用到这个小块、或者在它前面的最后一条；都没有就是这一章第一条。
+ * sentMessages：这一章已经发出的消息，按 seq、sub 排好。返回消息的 id；这一章一条都没发出返回 null
+ */
+export function findPosition(position: ReadPosition, sentMessages: MessageRow[]): number | null {
+  let found: MessageRow | undefined
+  for (const m of sentMessages) {
+    if (m.unitIds.length > 0 && Math.min(...m.unitIds) <= position.unitId) found = m
+  }
+  return (found ?? sentMessages[0])?.id ?? null
+}
