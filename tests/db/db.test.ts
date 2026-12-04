@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_AI } from '../../src/core/ai/chat'
 import { chaptersOf, messagesOf } from '../../src/db/queries'
 import type { ChapterRow } from '../../src/db/schema'
-import { addUsage, getSettings, saveAiSettings } from '../../src/db/settings'
+import { addUsage, getSettings, saveAiSettings, saveSendSpeed } from '../../src/db/settings'
 import { freshDb } from './fresh'
 
 describe('设置', () => {
@@ -23,6 +23,15 @@ describe('设置', () => {
     const s = await getSettings(db)
     expect(s.ai.apiKey).toBe('k')
     expect(s.usageTokens).toBe(15)
+  })
+
+  it('存消息速度，别的设置不变', async () => {
+    const db = freshDb()
+    await saveAiSettings(db, { ...DEFAULT_AI, apiKey: 'k' })
+    await saveSendSpeed(db, 'fast')
+    const s = await getSettings(db)
+    expect(s.sendSpeed).toBe('fast')
+    expect(s.ai.apiKey).toBe('k')
   })
 })
 

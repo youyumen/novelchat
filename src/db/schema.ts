@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { AiErrorKind, AiSettings } from '../core/ai/chat'
+import type { SendSpeed } from '../core/read/speed'
 
 /** 读到哪里：用原文小块编号记，AI 重新处理后也能找回（计划 3 用） */
 export interface ReadPosition {
@@ -85,7 +86,7 @@ export interface MessageRow {
   sendState?: 'sending' | 'failed'
 }
 
-export type SendSpeed = 'slow' | 'normal' | 'fast' | 'instant'
+export type { SendSpeed }
 
 export interface SettingsRow {
   /** 只有这一行 */

@@ -1,5 +1,5 @@
 import { DEFAULT_AI, type AiSettings } from '../core/ai/chat'
-import type { NovelDb, SettingsRow } from './schema'
+import type { NovelDb, SendSpeed, SettingsRow } from './schema'
 
 export const DEFAULT_SETTINGS: SettingsRow = { id: 'app', ai: DEFAULT_AI, sendSpeed: 'normal', usageTokens: 0 }
 
@@ -11,6 +11,13 @@ export async function getSettings(db: NovelDb): Promise<SettingsRow> {
 export async function saveAiSettings(db: NovelDb, ai: AiSettings): Promise<void> {
   await db.transaction('rw', db.settings, async () => {
     await db.settings.put({ ...(await getSettings(db)), ai: { ...ai } })
+  })
+}
+
+/** 存消息速度（发"快点""慢点"时） */
+export async function saveSendSpeed(db: NovelDb, sendSpeed: SendSpeed): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    await db.settings.put({ ...(await getSettings(db)), sendSpeed })
   })
 }
 
