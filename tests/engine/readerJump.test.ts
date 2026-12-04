@@ -12,7 +12,7 @@ describe('Reader：跳章', () => {
     await reader.jumpTo(id)
     expect((await db.books.get(bookId))!.activeChapterId).toBe(id)
     expect(queue.requests).toEqual([id])
-    expect(queue.resumes).toBe(2) // 第一章发完换到第二章一次，跳章一次
+    expect(queue.refreshes).toBe(2) // 第一章发完换到第二章一次，跳章一次
     expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '【第三章 晴】', '我:@所有人 从第三章开始 …'])
     expect((await messagesOf(db, id))[0]).toMatchObject({ seq: -1, sub: 1, kind: 'mine' })
 
@@ -64,7 +64,7 @@ describe('Reader：跳章', () => {
     await wait(1000)
     await reader.jumpTo(chapters[0]!.id)
     expect((await db.books.get(bookId))!.activeChapterId).toBe(chapters[1]!.id)
-    expect(queue.resumes).toBe(1)
+    expect(queue.refreshes).toBe(1)
     expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。'])
   })
 

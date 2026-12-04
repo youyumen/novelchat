@@ -58,7 +58,7 @@ export class FakeClock implements Clock {
 export class FakeQueue implements ReaderQueue {
   books: (string | null)[] = []
   requests: string[] = []
-  resumes = 0
+  refreshes = 0
   private readonly listeners = new Set<(event: ProcessorEvent) => void>()
   private readonly waiting = new Map<string, ((result: RequestResult) => void)[]>()
 
@@ -71,8 +71,8 @@ export class FakeQueue implements ReaderQueue {
     return new Promise((resolve) => this.waiting.set(chapterId, [...(this.waiting.get(chapterId) ?? []), resolve]))
   }
 
-  resume(): void {
-    this.resumes++
+  refresh(): void {
+    this.refreshes++
   }
 
   onChange(listener: (event: ProcessorEvent) => void): () => void {

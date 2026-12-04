@@ -20,7 +20,7 @@ import {
 } from './timeline'
 
 /** Reader 用到的预处理队列的那几个方法（测试里换成假的） */
-export type ReaderQueue = Pick<Processor, 'setBook' | 'request' | 'resume' | 'onChange'>
+export type ReaderQueue = Pick<Processor, 'setBook' | 'request' | 'refresh' | 'onChange'>
 
 export interface ReaderDeps {
   db: NovelDb
@@ -373,7 +373,7 @@ export class Reader {
     this.rushChapterId = null
     await this.loadMessages(chapter.id)
     await this.deps.db.books.update(book.id, { activeChapterId: chapter.id })
-    this.deps.queue.resume() // 预处理按新的"正在发的那一章 + 后面 10 章"来
+    this.deps.queue.refresh() // 预处理按新的"正在发的那一章 + 后面 10 章"来
     this.emit()
     this.schedule()
   }

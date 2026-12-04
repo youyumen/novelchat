@@ -223,6 +223,96 @@ describe('Processor', () => {
     expect((await chaptersOf(db, bookId))[0]).toMatchObject({ status: 'done' })
   })
 
+  it('停下以后 refresh()：原因还在，也不重试', async () => {
+    const { bookId, processor, ai } = await setup(ONE, () => errReply('auth'))
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect(ai.calls).toHaveLength(1)
+
+    processor.refresh()
+    await processor.whenIdle()
+    expect(processor.error).toEqual({ kind: 'auth' })
+    expect(ai.calls).toHaveLength(1)
+  })
+
+  it('退避等待的时候 refresh()：不叫醒，不重试；resume() 才会', async () => {
+    let failing = true
+    const db = freshDb()
+    await withKey(db)
+    const bookId = await importBook(db, fileOf('书.txt', ONE), '群')
+    const ai = fakeAi((m) => (failing ? errReply('network') : okReply(plainReply(m))))
+    const sleeps: number[] = []
+    const processor = new Processor({
+      db,
+      chat: ai.chat,
+      sleep: (ms) => {
+        sleeps.push(ms)
+        return new Promise(() => {}) // 永远等不完，只能被 resume() 叫醒
+      },
+    })
+    processor.setBook(bookId)
+    await vi.waitFor(() => expect(sleeps).toEqual([2000]))
+    processor.refresh()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(ai.calls).toHaveLength(1)
+
+    failing = false
+    processor.resume()
+    await processor.whenIdle()
+    expect(ai.calls).toHaveLength(2)
+  })
+
+  it('没停下的时候 refresh()：按新的正在发的那一章接着预处理', async () => {
+    const { db, bookId, processor } = await setup(MANY)
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    const chapters = await chaptersOf(db, bookId)
+    expect(chapters[12]!.status).toBe('pending')
+
+    await db.books.update(bookId, { activeChapterId: chapters[12]!.id })
+    processor.refresh()
+    await processor.whenIdle()
+    expect((await chaptersOf(db, bookId)).map((c) => c.status).slice(12)).toEqual(['done', 'done'])
+  })
+
+  it('换书会叫醒旧书的退避等待，不再占着名额', async () => {
+    const db = freshDb()
+    await withKey(db)
+    const bookId = await importBook(db, fileOf('书.txt', ONE), '群')
+    const ai = fakeAi(() => errReply('network'))
+    const sleeps: number[] = []
+    const processor = new Processor({
+      db,
+      chat: ai.chat,
+      sleep: (ms) => {
+        sleeps.push(ms)
+        return new Promise(() => {}) // 永远等不完
+      },
+    })
+    processor.setBook(bookId)
+    await vi.waitFor(() => expect(sleeps).toEqual([2000]))
+    processor.setBook(null)
+    await processor.whenIdle()
+    expect(ai.calls).toHaveLength(1)
+  })
+
+  it('sleep 失败了也接着重试，不卡住', async () => {
+    let failing = true
+    const db = freshDb()
+    await withKey(db)
+    const bookId = await importBook(db, fileOf('书.txt', ONE), '群')
+    const ai = fakeAi((m) => {
+      const reply = failing ? errReply('network') : okReply(plainReply(m))
+      failing = false
+      return reply
+    })
+    const processor = new Processor({ db, chat: ai.chat, sleep: () => Promise.reject(new Error('定时器坏了')) })
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect(ai.calls).toHaveLength(2)
+    expect((await chaptersOf(db, bookId))[0]).toMatchObject({ status: 'done' })
+  })
+
   it('request 被取消（没有打开的书、找不到章节、换了一本书）时返回 cancelled', async () => {
     let release = () => {}
     const gate = new Promise<void>((resolve) => {

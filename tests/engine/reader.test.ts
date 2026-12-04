@@ -138,7 +138,7 @@ describe('Reader：换章', () => {
     await reader.open(bookId)
     await wait(1000)
     expect((await db.books.get(bookId))!.activeChapterId).toBe(chapters[1]!.id)
-    expect(queue.resumes).toBe(1)
+    expect(queue.refreshes).toBe(1)
     await wait(1000)
     expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '【第二章 雨】', '下雨了。'])
     // 第二章也发完了，正在发的换成第三章（还没进群）；还没记过阅读位置时，高亮正在发的那一章

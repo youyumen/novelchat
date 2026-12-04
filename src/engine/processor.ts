@@ -76,6 +76,7 @@ export class Processor {
     this.bookId = bookId
     this.urgent = []
     this.notifyAll({ ok: false, error: { kind: 'cancelled', message: '换了一本书' } })
+    for (const wake of [...this.wakers]) wake() // 旧书在退避等待的请求醒来发现换书了就结束，不再占着名额
     this.pump()
   }
 
@@ -90,13 +91,18 @@ export class Processor {
     return result
   }
 
-  /** 清掉停下的原因，接着处理（设置改了、联网了、点了重试、正在发的章节变了） */
+  /** 清掉停下的原因，接着处理（设置改了、联网了、点了重试） */
   resume(): void {
     if (this.stopError) {
       this.stopError = null
       this.emit({ type: 'status' })
     }
     for (const wake of [...this.wakers]) wake()
+    this.pump()
+  }
+
+  /** 正在发的那一章变了：按新的范围（这一章 + 后面 10 章）接着预处理。停下了不重试，退避等待也不叫醒（只有 resume() 会，设计文档 6.5） */
+  refresh(): void {
     this.pump()
   }
 
@@ -223,7 +229,7 @@ export class Processor {
         resolve()
       }
       this.wakers.add(done)
-      void this.deps.sleep(ms).then(done)
+      void this.deps.sleep(ms).then(done, done) // sleep 失败了也当等完了，不然会一直卡在这里
     })
   }
 
