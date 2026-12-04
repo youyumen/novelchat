@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_AI } from '../../src/core/ai/chat'
-import { chaptersOf, messagesOf } from '../../src/db/queries'
-import type { ChapterRow } from '../../src/db/schema'
+import { chaptersOf, latestBookId, messagesOf } from '../../src/db/queries'
+import type { BookRow, ChapterRow } from '../../src/db/schema'
 import { addUsage, getSettings, saveAiSettings, saveSendSpeed } from '../../src/db/settings'
 import { freshDb } from './fresh'
 
@@ -52,5 +52,18 @@ describe('查询', () => {
       { ...base, chapterId: 'c1', seq: 0, sub: 0, kind: 'narration', text: '第一批' },
     ])
     expect((await messagesOf(db, 'c1')).map((m) => m.text)).toEqual(['第一批', '你的感言', '第二批'])
+  })
+})
+
+describe('latestBookId', () => {
+  it('最近打开的那本书；一本都没有是 undefined', async () => {
+    const db = freshDb()
+    expect(await latestBookId(db)).toBeUndefined()
+    const book = (id: string, lastReadAt: number): BookRow => ({
+      id, title: id, fileName: `${id}.txt`, fileSize: 1, groupName: id, readPosition: null,
+      activeChapterId: 'c', lastReadAt, importedAt: 0, fakeTimeSeed: 1,
+    })
+    await db.books.bulkAdd([book('a', 300), book('b', 500), book('c', 100)])
+    expect(await latestBookId(db)).toBe('b')
   })
 })

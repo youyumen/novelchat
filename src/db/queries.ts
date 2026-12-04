@@ -11,6 +11,11 @@ export function chapterRange(db: NovelDb, bookId: string, from: number, to: numb
   return db.chapters.where('[bookId+index]').between([bookId, from], [bookId, to], true, true).toArray()
 }
 
+/** 最近打开的那本书；一本都没有返回 undefined */
+export async function latestBookId(db: NovelDb): Promise<string | undefined> {
+  return (await db.books.orderBy('lastReadAt').last())?.id
+}
+
 /** 一章的全部消息，按 seq、sub 排好 */
 export function messagesOf(db: NovelDb, chapterId: string): Promise<MessageRow[]> {
   return db.messages
