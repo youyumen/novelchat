@@ -1,5 +1,4 @@
 import { callChat } from '../core/ai/chat'
-import { latestBookId } from '../db/queries'
 import { NovelDb } from '../db/schema'
 import { fetchTransport } from '../platform/http'
 import { realClock } from './clock'
@@ -30,6 +29,9 @@ export async function startEngine(): Promise<void> {
   const onVisibility = () => reader.setForeground(document.visibilityState === 'visible')
   document.addEventListener('visibilitychange', onVisibility)
   onVisibility()
-  const bookId = await latestBookId(db)
-  if (bookId) await reader.open(bookId)
+  try {
+    await reader.openLatest()
+  } catch (e) {
+    console.error('打开最近读的书出错', e)
+  }
 }

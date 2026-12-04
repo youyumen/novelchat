@@ -59,14 +59,50 @@ describe('Reader：阅读位置、新消息', () => {
     expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 0 })
   })
 
-  it('不认识的消息不记；读到的章节现在不显示（跳回前面了）时找不到位置', async () => {
-    const { db, bookId, chapters, reader, second } = await allSent()
+  it('不认识的消息不记；读到的章节现在不显示（跳回前面了）时，阅读位置跟到跳去的那一章', async () => {
+    const { db, bookId, chapters, reader, first, second } = await allSent()
     await reader.savePosition(99_999)
     expect((await db.books.get(bookId))!.readPosition).toBeNull()
     await reader.savePosition(second[0]!.id)
-    await db.chapters.update(chapters[0]!.id, { sentCount: 1 }) // 假装第一章没发完，跳回去
+    await saveSendSpeed(db, 'normal') // 跳回去以后按速度慢慢发，不马上发完
+    await db.chapters.update(chapters[0]!.id, { sentCount: 2 }) // 假装第一章没发完，跳回去
+    await reader.close()
     await reader.open(bookId)
     await reader.jumpTo(chapters[0]!.id)
-    expect(reader.positionMessageId()).toBeNull()
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 0 })
+    expect(reader.positionMessageId()).toBe(first[0]!.id)
+    expect(reader.unread()).toEqual({ count: 1, lastId: first[1]!.id })
+    expect(reader.chapterList().map((c) => c.current)).toEqual([true, false, false])
+  })
+
+  it('跳回还没进群的章节：阅读位置跟到它的书签', async () => {
+    const { db, bookId, chapters, reader, settle } = await setup(THREE)
+    await fillBatch(db, chapters[2]!.id, 0, ['天晴了。', '陈默：走吧'])
+    await reader.open(bookId)
+    await reader.jumpTo(chapters[2]!.id)
+    await settle()
+    const third = await messagesOf(db, chapters[2]!.id)
+    await reader.savePosition(third[third.length - 1]!.id)
+    expect((await db.books.get(bookId))!.readPosition).toMatchObject({ chapterId: chapters[2]!.id })
+
+    await reader.jumpTo(chapters[0]!.id) // 第一章还没进群，跳回去
+    const bookmark = (await messagesOf(db, chapters[0]!.id))[0]!
+    expect(bookmark.kind).toBe('mine')
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 0 })
+    expect(reader.positionMessageId()).toBe(bookmark.id)
+    expect(reader.unread()).toEqual({ count: 0, lastId: null })
+    expect(reader.chapterList().map((c) => c.current)).toEqual([true, false, false])
+  })
+
+  it('往后跳、或者跳到已经发完的前面的章节：阅读位置不动', async () => {
+    const { db, bookId, chapters, reader, first } = await allSent()
+    await reader.savePosition(first[1]!.id)
+    const position = { chapterId: chapters[0]!.id, unitId: 2 }
+    await reader.jumpTo(chapters[0]!.id) // 已经发完的前面的章节
+    expect((await db.books.get(bookId))!.readPosition).toEqual(position)
+    await reader.jumpTo(chapters[2]!.id) // 往后跳到还没进群的章节
+    expect((await db.books.get(bookId))!.activeChapterId).toBe(chapters[2]!.id)
+    expect((await db.books.get(bookId))!.readPosition).toEqual(position)
+    expect(reader.positionMessageId()).toBe(first[1]!.id)
   })
 })

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { saveSendSpeed } from '../../src/db/settings'
-import { fillBatch, setup, shown, THREE } from './readerHelpers'
+import { importBook } from '../../src/engine/books'
+import { fileOf } from './helpers'
+import { fillBatch, IMPORTED_AT, setup, shown, THREE } from './readerHelpers'
 
 describe('Reader：打开', () => {
   it('打开一本书：预处理换到这本书，记下打开的时间；还没发过消息时聊天记录是空的', async () => {
@@ -23,6 +25,69 @@ describe('Reader：打开', () => {
     await reader.open('没有这本书')
     expect(reader.bookId).toBeNull()
     expect(queue.books).toEqual([])
+  })
+
+  it('再打开已经打开的这本书：不重来，等着的这一条接着等', async () => {
+    const { db, bookId, chapters, clock, queue, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '雨停了。'])
+    await reader.open(bookId)
+    await wait(400)
+    expect(clock.waits).toEqual([600])
+    await reader.open(bookId)
+    expect(clock.waits).toEqual([600])
+    expect(queue.books).toEqual([bookId])
+    await wait(600)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。'])
+  })
+
+  it('再打开已经打开的这本书："继续"以后还要来的几批照样马上发；打开的时间更新', async () => {
+    const { db, bookId, chapters, clock, queue, reader, settle, wait } = await setup(THREE)
+    const id = chapters[0]!.id
+    await db.chapters.update(id, { batchCount: 2 })
+    await fillBatch(db, id, 0, ['夜深了。'])
+    await reader.open(bookId)
+    await reader.send('继续')
+    await settle()
+    expect(shown(reader)).toEqual(['【第一章 夜】', '我:继续', '夜深了。'])
+    await wait(5000)
+    await reader.open(bookId)
+    expect((await db.books.get(bookId))!.lastReadAt).toBe(clock.now())
+    await fillBatch(db, id, 1, ['雨停了。'])
+    queue.batchDone(bookId, id)
+    await settle()
+    expect(shown(reader)).toEqual(['【第一章 夜】', '我:继续', '夜深了。', '雨停了。'])
+    expect(clock.waits).toEqual([])
+  })
+
+  it('打开一本不存在的书：正在读的这本不受影响', async () => {
+    const { db, bookId, chapters, clock, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。'])
+    await reader.open(bookId)
+    await reader.open('没有这本书')
+    expect(reader.bookId).toBe(bookId)
+    expect(clock.waits).toEqual([1000])
+    await wait(1000)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。'])
+  })
+
+  it('启动时打开最近读的那本书', async () => {
+    const { db, bookId, reader } = await setup(THREE)
+    const other = await importBook(db, fileOf('书2.txt', THREE), '群2', { now: () => IMPORTED_AT, random: () => 0.5 })
+    await db.books.update(bookId, { lastReadAt: IMPORTED_AT + 1000 })
+    await db.books.update(other, { lastReadAt: IMPORTED_AT + 2000 })
+    await reader.openLatest()
+    expect(reader.bookId).toBe(other)
+  })
+
+  it('启动时打开最近读的书，界面先打开了别的书就不换', async () => {
+    const { db, bookId, reader } = await setup(THREE)
+    const other = await importBook(db, fileOf('书2.txt', THREE), '群2', { now: () => IMPORTED_AT, random: () => 0.5 })
+    await db.books.update(bookId, { lastReadAt: IMPORTED_AT + 2000 })
+    await db.books.update(other, { lastReadAt: IMPORTED_AT + 1000 })
+    const opening = reader.open(other)
+    const latest = reader.openLatest()
+    await Promise.all([opening, latest])
+    expect(reader.bookId).toBe(other)
   })
 
   it('关上：不再发，预处理也停下', async () => {

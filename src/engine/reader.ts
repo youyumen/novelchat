@@ -1,7 +1,7 @@
 import { chapterTimes } from '../core/read/fakeTime'
 import { bookmarkText, parseInput } from '../core/read/input'
 import { sendDelay, shiftSpeed, type SendSpeed } from '../core/read/speed'
-import { chaptersOf, messagesOf } from '../db/queries'
+import { chaptersOf, latestBookId, messagesOf } from '../db/queries'
 import type { BookRow, ChapterRow, CharacterRow, MessageRow, NovelDb } from '../db/schema'
 import { getSettings, saveSendSpeed } from '../db/settings'
 import type { Clock } from './clock'
@@ -89,26 +89,44 @@ export class Reader {
 
   /** 打开一本书（进群）：这本书接着往下发，预处理也换到这本书 */
   open(bookId: string): Promise<void> {
+    return this.enqueue(() => this.openNow(bookId))
+  }
+
+  /** App 启动时打开最近读的书；已经打开了别的书（界面先打开的）就不换 */
+  openLatest(): Promise<void> {
     return this.enqueue(async () => {
-      const { db, clock, queue } = this.deps
-      this.generation++
-      this.clearTimer()
-      const book = await db.books.get(bookId)
-      if (!book) return
-      this.book = book
-      this.chapters = await chaptersOf(db, bookId)
-      this.messages = new Map()
-      this.characters = await loadCharacters(db, bookId)
-      this.speedNow = (await getSettings(db)).sendSpeed
-      this.rushChapterId = null
-      for (const c of this.chapters) if (c.sentCount > 0 || c.id === book.activeChapterId) await this.loadMessages(c.id)
-      book.lastReadAt = clock.now()
-      await db.books.update(bookId, { lastReadAt: book.lastReadAt })
-      queue.setBook(bookId)
-      await this.recover()
-      this.emit()
-      this.schedule()
+      if (this.book) return
+      const id = await latestBookId(this.deps.db)
+      if (id) await this.openNow(id)
     })
+  }
+
+  /** open 的正文，只能在排着的改动里调。打开的就是这本书：只更新打开的时间，不重来；没有这本书：什么都不动 */
+  private async openNow(bookId: string): Promise<void> {
+    const { db, clock, queue } = this.deps
+    if (this.book?.id === bookId) {
+      this.book.lastReadAt = clock.now()
+      await db.books.update(bookId, { lastReadAt: this.book.lastReadAt })
+      this.emit()
+      return
+    }
+    const book = await db.books.get(bookId)
+    if (!book) return
+    this.generation++
+    this.clearTimer()
+    this.book = book
+    this.chapters = await chaptersOf(db, bookId)
+    this.messages = new Map()
+    this.characters = await loadCharacters(db, bookId)
+    this.speedNow = (await getSettings(db)).sendSpeed
+    this.rushChapterId = null
+    for (const c of this.chapters) if (c.sentCount > 0 || c.id === book.activeChapterId) await this.loadMessages(c.id)
+    book.lastReadAt = clock.now()
+    await db.books.update(bookId, { lastReadAt: book.lastReadAt })
+    queue.setBook(bookId)
+    await this.recover()
+    this.emit()
+    this.schedule()
   }
 
   /** 关上（比如解散了这个群）：不再发，也不再预处理 */
@@ -237,10 +255,14 @@ export class Reader {
       if (target.sentCount > 0) {
         if (target.index <= active.index && (await this.isFullySent(target))) return
         const next = await this.firstUnsentFrom(target.index)
-        if (next && next !== active) await this.setActive(next)
+        if (next && next !== active) {
+          await this.setActive(next)
+          await this.followJump(target)
+        }
         return
       }
       await this.setActive(target)
+      await this.followJump(target)
       const bookmark = await this.addMine(target, bookmarkText(target.title))
       await this.rush(target, bookmark)
       this.emit()
@@ -360,6 +382,17 @@ export class Reader {
 
   private async isFullySent(chapter: ChapterRow): Promise<boolean> {
     return chapter.status === 'done' && fullySent(chapter, await this.loadMessages(chapter.id))
+  }
+
+  /** 跳回前面以后，读到的那一章排在正在发的这一章后面、不显示了：阅读位置跟到跳去的那一章开头 */
+  private async followJump(target: ChapterRow): Promise<void> {
+    const book = this.book!
+    const active = this.activeChapter()
+    const read = this.chapters.find((c) => c.id === book.readPosition?.chapterId)
+    if (!active || !read || read.index <= active.index) return
+    book.readPosition = { chapterId: target.id, unitId: 0 }
+    await this.deps.db.books.update(book.id, { readPosition: book.readPosition })
+    this.emit()
   }
 
   /** 换正在发的那一章：存进数据库，预处理跟着换；原来那一章的转圈、感叹号不再有用，去掉 */
