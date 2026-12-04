@@ -10,8 +10,11 @@ import type { Processor } from './processor'
 import {
   buildTimeline,
   charsOf,
+  findPosition,
   fullySent,
+  positionOf,
   readyCount,
+  unreadBelow,
   visibleChapters,
   type TimelineItem,
 } from './timeline'
@@ -154,6 +157,49 @@ export class Reader {
   chapterList(): ChapterEntry[] {
     const reading = this.book?.readPosition?.chapterId ?? this.book?.activeChapterId
     return this.chapters.map((c) => ({ id: c.id, title: c.title, inGroup: c.sentCount > 0, current: c.id === reading }))
+  }
+
+  /** 上次读到的那条消息的 id（打开群时滚到这里）；没读过、或者那一章现在不显示，返回 null */
+  positionMessageId(): number | null {
+    const position = this.book?.readPosition
+    const active = this.activeChapter()
+    if (!position || !active) return null
+    const chapter = visibleChapters(this.chapters, active.index).find((c) => c.id === position.chapterId)
+    if (!chapter) return null
+    return findPosition(position, (this.messages.get(chapter.id) ?? []).slice(0, chapter.sentCount))
+  }
+
+  /** 右下角"N 条新消息"，按记下的阅读位置算 */
+  unread(): { count: number; lastId: number | null } {
+    return unreadBelow(this.timeline(), this.positionMessageId())
+  }
+
+  /** 记下读到的那条消息（屏幕上最后一条完整显示的） */
+  savePosition(messageId: number): Promise<void> {
+    return this.enqueue(async () => {
+      const book = this.book
+      const found = this.findSent(messageId)
+      if (!book || !found) return
+      const position = positionOf(found.message, found.sent)
+      if (book.readPosition?.chapterId === position.chapterId && book.readPosition.unitId === position.unitId) return
+      book.readPosition = position
+      await this.deps.db.books.update(book.id, { readPosition: position })
+      this.emit()
+    })
+  }
+
+  /** 这些人的消息在屏幕上出现过了：从此算进群成员（防剧透，设计文档第 5 节） */
+  markSeen(characterIds: (string | null)[]): Promise<void> {
+    return this.enqueue(async () => {
+      const fresh = this.characters.filter((c) => !c.seen && characterIds.includes(c.id))
+      if (fresh.length === 0) return
+      const { db } = this.deps
+      await db.transaction('rw', db.characters, async () => {
+        for (const c of fresh) await db.characters.update(c.id, { seen: true })
+      })
+      for (const c of fresh) c.seen = true
+      this.emit()
+    })
   }
 
   /** 你在群里发消息（设计文档 6.8）：指令"继续""快点""慢点"，其他都是感言。只有空白的不发 */
@@ -420,6 +466,16 @@ export class Reader {
     const list = await messagesOf(this.deps.db, chapterId)
     this.messages.set(chapterId, list)
     return list
+  }
+
+  /** 已经发出的消息里按 id 找，连同它那一章已经发出的消息 */
+  private findSent(messageId: number): { message: MessageRow; sent: MessageRow[] } | null {
+    for (const c of this.chapters) {
+      const sent = (this.messages.get(c.id) ?? []).slice(0, c.sentCount)
+      const message = sent.find((m) => m.id === messageId)
+      if (message) return { message, sent }
+    }
+    return null
   }
 
   private emit(): void {

@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { messagesOf } from '../../src/db/queries'
+import { saveSendSpeed } from '../../src/db/settings'
+import { fillBatch, setup, shown, THREE } from './readerHelpers'
+
+/** "立刻"速度，第一章、第二章都生成好了，打开就全部发出来 */
+async function allSent() {
+  const s = await setup(THREE)
+  await saveSendSpeed(s.db, 'instant')
+  await fillBatch(s.db, s.chapters[0]!.id, 0, ['夜深了。', '林晚：你好', '陈默：嗯'])
+  await fillBatch(s.db, s.chapters[1]!.id, 0, ['下雨了。', '林晚：走吧'])
+  await s.reader.open(s.bookId)
+  await s.settle()
+  const first = await messagesOf(s.db, s.chapters[0]!.id)
+  const second = await messagesOf(s.db, s.chapters[1]!.id)
+  return { ...s, first, second }
+}
+
+describe('Reader：群成员', () => {
+  it('人物的消息在屏幕上出现过才算进群成员；旁白一直在', async () => {
+    const { db, reader, first } = await allSent()
+    expect(shown(reader)).toContain('+林晚')
+    expect(reader.members().map((c) => c.name)).toEqual(['小助手'])
+    await reader.markSeen([first[1]!.speakerId, null])
+    expect(reader.members().map((c) => c.name)).toEqual(['小助手', '林晚'])
+    expect((await db.characters.get(first[1]!.speakerId!))!.seen).toBe(true)
+  })
+})
+
+describe('Reader：阅读位置、新消息', () => {
+  it('还没读过：从第一章开头算新消息，点一下跳到第一章最后一条', async () => {
+    const { reader, first } = await allSent()
+    expect(reader.positionMessageId()).toBeNull()
+    expect(reader.unread()).toEqual({ count: 3, lastId: first[2]!.id })
+  })
+
+  it('记下读到的那条；只算这一章后面的，这一章读完了算下一章', async () => {
+    const { db, bookId, chapters, reader, first, second } = await allSent()
+    await reader.savePosition(first[1]!.id)
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 2 })
+    expect(reader.positionMessageId()).toBe(first[1]!.id)
+    expect(reader.unread()).toEqual({ count: 1, lastId: first[2]!.id })
+    await reader.savePosition(first[2]!.id)
+    expect(reader.unread()).toEqual({ count: 2, lastId: second[1]!.id })
+    expect(reader.chapterList().map((c) => c.current)).toEqual([true, false, false])
+  })
+
+  it('读到的是你发的消息：记它前面那条的位置；前面没有就记这一章开头', async () => {
+    const { db, bookId, chapters, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '雨停了。'])
+    await reader.open(bookId)
+    await reader.send('开始')
+    await wait(1000)
+    await reader.send('好看')
+    const [start, , nice] = await messagesOf(db, chapters[0]!.id)
+    await reader.savePosition(nice!.id)
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 1 })
+    await reader.savePosition(start!.id)
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 0 })
+  })
+
+  it('不认识的消息不记；读到的章节现在不显示（跳回前面了）时找不到位置', async () => {
+    const { db, bookId, chapters, reader, second } = await allSent()
+    await reader.savePosition(99_999)
+    expect((await db.books.get(bookId))!.readPosition).toBeNull()
+    await reader.savePosition(second[0]!.id)
+    await db.chapters.update(chapters[0]!.id, { sentCount: 1 }) // 假装第一章没发完，跳回去
+    await reader.open(bookId)
+    await reader.jumpTo(chapters[0]!.id)
+    expect(reader.positionMessageId()).toBeNull()
+  })
+})
