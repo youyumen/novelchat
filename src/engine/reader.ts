@@ -1,8 +1,9 @@
 import { chapterTimes } from '../core/read/fakeTime'
-import { sendDelay, type SendSpeed } from '../core/read/speed'
+import { parseInput } from '../core/read/input'
+import { sendDelay, shiftSpeed, type SendSpeed } from '../core/read/speed'
 import { chaptersOf, messagesOf } from '../db/queries'
 import type { BookRow, ChapterRow, CharacterRow, MessageRow, NovelDb } from '../db/schema'
-import { getSettings } from '../db/settings'
+import { getSettings, saveSendSpeed } from '../db/settings'
 import type { Clock } from './clock'
 import { loadCharacters } from './commit'
 import type { Processor } from './processor'
@@ -101,6 +102,7 @@ export class Reader {
       book.lastReadAt = clock.now()
       await db.books.update(bookId, { lastReadAt: book.lastReadAt })
       queue.setBook(bookId)
+      await this.recover()
       this.emit()
       this.schedule()
     })
@@ -152,6 +154,45 @@ export class Reader {
   chapterList(): ChapterEntry[] {
     const reading = this.book?.readPosition?.chapterId ?? this.book?.activeChapterId
     return this.chapters.map((c) => ({ id: c.id, title: c.title, inGroup: c.sentCount > 0, current: c.id === reading }))
+  }
+
+  /** 你在群里发消息（设计文档 6.8）：指令"继续""快点""慢点"，其他都是感言。只有空白的不发 */
+  send(text: string): Promise<void> {
+    const input = parseInput(text)
+    if (input === null) return Promise.resolve()
+    return this.enqueue(async () => {
+      const chapter = this.activeChapter()
+      if (!chapter) return
+      const mine = await this.addMine(chapter, text)
+      if (input === 'faster' || input === 'slower') {
+        this.speedNow = shiftSpeed(this.speedNow, input === 'faster' ? 1 : -1)
+        await saveSendSpeed(this.deps.db, this.speedNow)
+        this.clearTimer() // 正在等的这一条按新速度重新等
+        this.schedule()
+      } else if (input === 'continue') {
+        await this.rush(chapter, mine)
+        this.schedule()
+      }
+      this.emit()
+    })
+  }
+
+  /** 点红色感叹号：重新生成 */
+  retry(messageId: number): Promise<void> {
+    return this.enqueue(async () => {
+      const chapter = this.activeChapter()
+      const message = chapter && this.messages.get(chapter.id)?.find((m) => m.id === messageId)
+      if (!chapter || !message || message.sendState !== 'failed') return
+      if (chapter.status === 'done') {
+        await this.setSendState(message, undefined) // 已经好了（比如联网后自己接着做完了）
+      } else {
+        await this.setSendState(message, 'sending')
+        this.rushChapterId = chapter.id
+        this.requestFor(chapter)
+      }
+      this.emit()
+      this.schedule()
+    })
   }
 
   /** 排着的改动都做完了（测试用）：中间新排进来的也等 */
@@ -218,13 +259,17 @@ export class Reader {
     this.schedule()
   }
 
-  /** 发到第 count 条为止（不超过能发的） */
+  /** 发到第 count 条为止（不超过能发的）。发出了别人的消息，你前面消息的转圈、感叹号就去掉 */
   private async sendUpTo(chapter: ChapterRow, count: number): Promise<void> {
     const messages = this.messages.get(chapter.id)!
     const target = Math.min(count, readyCount(chapter, messages))
     if (target <= chapter.sentCount) return
+    const sent = messages.slice(chapter.sentCount, target)
     chapter.sentCount = target
     await this.deps.db.chapters.update(chapter.id, { sentCount: target })
+    if (sent.some((m) => m.kind !== 'mine')) {
+      for (const m of messages.slice(0, target)) if (m.sendState !== undefined) await this.setSendState(m, undefined)
+    }
     this.emit()
   }
 
@@ -246,9 +291,13 @@ export class Reader {
     return chapter.status === 'done' && fullySent(chapter, await this.loadMessages(chapter.id))
   }
 
-  /** 换正在发的那一章：存进数据库，预处理跟着换 */
+  /** 换正在发的那一章：存进数据库，预处理跟着换；原来那一章的转圈、感叹号不再有用，去掉 */
   private async setActive(chapter: ChapterRow): Promise<void> {
     const book = this.book!
+    const old = this.activeChapter()
+    if (old && old !== chapter) {
+      for (const m of this.messages.get(old.id) ?? []) if (m.sendState !== undefined) await this.setSendState(m, undefined)
+    }
     book.activeChapterId = chapter.id
     this.rushChapterId = null
     await this.loadMessages(chapter.id)
@@ -256,6 +305,52 @@ export class Reader {
     this.deps.queue.resume() // 预处理按新的"正在发的那一章 + 后面 10 章"来
     this.emit()
     this.schedule()
+  }
+
+  /** "继续"和跳章：这一章生成好的马上全部发出来；还要等生成的，你的消息旁边转圈，失败了显示感叹号 */
+  private async rush(chapter: ChapterRow, mine: MessageRow): Promise<void> {
+    this.rushChapterId = chapter.id
+    if (chapter.status === 'done') return
+    if (readyCount(chapter, this.messages.get(chapter.id)!) <= chapter.sentCount) await this.setSendState(mine, 'sending')
+    this.requestFor(chapter)
+  }
+
+  /** 让预处理先做这一章；做不成（连不上、Key 不对……）就把还在转圈的消息改成感叹号 */
+  private requestFor(chapter: ChapterRow): void {
+    const generation = this.generation
+    void this.deps.queue.request(chapter.id).then((result) => {
+      if (generation !== this.generation || result.ok || result.error.kind === 'cancelled') return
+      this.later(async () => {
+        if (this.activeChapter() !== chapter) return
+        const waiting = (this.messages.get(chapter.id) ?? []).filter((m) => m.sendState === 'sending')
+        for (const m of waiting) await this.setSendState(m, 'failed')
+        if (waiting.length > 0) this.emit()
+      })
+    })
+  }
+
+  /** 你发的消息放在正在发的那一章已经发出的最后一条后面（设计文档第 5 节的 seq、sub），马上算发出 */
+  private async addMine(chapter: ChapterRow, text: string): Promise<MessageRow> {
+    const { db } = this.deps
+    const messages = this.messages.get(chapter.id)!
+    const seq = messages[chapter.sentCount - 1]?.seq ?? -1
+    const sub = Math.max(0, ...messages.filter((m) => m.seq === seq).map((m) => m.sub)) + 1
+    const row = { bookId: chapter.bookId, chapterId: chapter.id, seq, sub, unitIds: [], kind: 'mine' as const, text, speakerId: null }
+    const id = await db.transaction('rw', [db.messages, db.chapters], async () => {
+      const added = await db.messages.add(row)
+      await db.chapters.update(chapter.id, { sentCount: chapter.sentCount + 1 })
+      return added
+    })
+    const message: MessageRow = { ...row, id }
+    messages.splice(chapter.sentCount, 0, message)
+    chapter.sentCount += 1
+    return message
+  }
+
+  private async setSendState(message: MessageRow, state: 'sending' | 'failed' | undefined): Promise<void> {
+    if (state === undefined) delete message.sendState
+    else message.sendState = state
+    await this.deps.db.messages.update(message.id, { sendState: state })
   }
 
   /** 预处理存好了一批：更新这一章，消息重新读，人物也重新读（可能有新人物、改了名字） */
@@ -274,6 +369,24 @@ export class Reader {
     this.characters = await loadCharacters(this.deps.db, this.book.id)
     this.emit()
     this.schedule()
+  }
+
+  /**
+   * 打开时收拾上次留下的转圈、感叹号：别的章节的去掉；正在发的那一章的感叹号留着，等你点。
+   * 正在发的那一章还在转圈（上次的"继续"没等到）：生成好的马上全部发出来；没生成完就接着要，生成完了就不用转圈了。
+   */
+  private async recover(): Promise<void> {
+    const active = this.activeChapter()
+    for (const [chapterId, list] of this.messages) {
+      for (const m of list) {
+        if (m.sendState === undefined) continue
+        if (chapterId !== active?.id) await this.setSendState(m, undefined)
+        else if (m.sendState === 'sending') this.rushChapterId = chapterId
+      }
+    }
+    if (!active || this.rushChapterId !== active.id) return
+    if (active.status !== 'done') return this.requestFor(active)
+    for (const m of this.messages.get(active.id)!) if (m.sendState === 'sending') await this.setSendState(m, undefined)
   }
 
   private async loadMessages(chapterId: string): Promise<MessageRow[]> {
