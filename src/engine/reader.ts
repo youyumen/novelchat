@@ -1,5 +1,5 @@
 import { chapterTimes } from '../core/read/fakeTime'
-import { parseInput } from '../core/read/input'
+import { bookmarkText, parseInput } from '../core/read/input'
 import { sendDelay, shiftSpeed, type SendSpeed } from '../core/read/speed'
 import { chaptersOf, messagesOf } from '../db/queries'
 import type { BookRow, ChapterRow, CharacterRow, MessageRow, NovelDb } from '../db/schema'
@@ -174,6 +174,31 @@ export class Reader {
         this.schedule()
       }
       this.emit()
+    })
+  }
+
+  /**
+   * 跳章（设计文档 6.7）：点章节列表里的一章。
+   * - 已经进群、整章发完、没排在正在发的那一章后面：不用改，界面直接滚过去。
+   * - 已经进群，但没发完或者排在后面：从这一章往后第一个没发完的章节接着发。
+   * - 还没进群：你发一条书签"@所有人 从第N章开始"，从这一章开始生成，生成好的马上全部发出来。
+   */
+  jumpTo(chapterId: string): Promise<void> {
+    return this.enqueue(async () => {
+      const target = this.chapters.find((c) => c.id === chapterId)
+      const active = this.activeChapter()
+      if (!target || !active) return
+      if (target.sentCount > 0) {
+        if (target.index <= active.index && (await this.isFullySent(target))) return
+        const next = await this.firstUnsentFrom(target.index)
+        if (next && next !== active) await this.setActive(next)
+        return
+      }
+      await this.setActive(target)
+      const bookmark = await this.addMine(target, bookmarkText(target.title))
+      await this.rush(target, bookmark)
+      this.emit()
+      this.schedule()
     })
   }
 
