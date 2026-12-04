@@ -35,7 +35,11 @@ const keyOf = (chapterId: string, batch: number) => `${chapterId}#${batch}`
  */
 export class Processor {
   /** 停下的原因；null = 没停 */
-  error: AiError | null = null
+  get error(): AiError | null {
+    return this.stopError
+  }
+
+  private stopError: AiError | null = null
   private bookId: string | null = null
   /** request() 要的章节，越靠前越先做 */
   private urgent: string[] = []
@@ -44,6 +48,8 @@ export class Processor {
   private pumpAgain = false
   private readonly waiters = new Map<string, ((result: RequestResult) => void)[]>()
   private idleWaiters: (() => void)[] = []
+  /** 正在退避等待的请求：resume() 叫醒它们马上重试 */
+  private readonly wakers = new Set<() => void>()
   private readonly listeners = new Set<(event: ProcessorEvent) => void>()
   /** serialize 用的队尾 */
   private lock: Promise<unknown> = Promise.resolve()
@@ -69,13 +75,13 @@ export class Processor {
     if (bookId === this.bookId) return
     this.bookId = bookId
     this.urgent = []
-    this.notifyAll({ ok: false, error: { kind: 'internal', message: '换了一本书' } })
+    this.notifyAll({ ok: false, error: { kind: 'cancelled', message: '换了一本书' } })
     this.pump()
   }
 
   /** 先处理这一章（跳章、点"继续"时用）。这一章每批都好了、或者停下了才返回 */
   request(chapterId: string): Promise<RequestResult> {
-    if (this.bookId === null) return Promise.resolve({ ok: false, error: { kind: 'internal', message: '没有打开的书' } })
+    if (this.bookId === null) return Promise.resolve({ ok: false, error: { kind: 'cancelled', message: '没有打开的书' } })
     this.urgent = [chapterId, ...this.urgent.filter((id) => id !== chapterId)]
     const result = new Promise<RequestResult>((resolve) => {
       this.waiters.set(chapterId, [...(this.waiters.get(chapterId) ?? []), resolve])
@@ -86,10 +92,11 @@ export class Processor {
 
   /** 清掉停下的原因，接着处理（设置改了、联网了、点了重试、正在发的章节变了） */
   resume(): void {
-    if (this.error) {
-      this.error = null
+    if (this.stopError) {
+      this.stopError = null
       this.emit({ type: 'status' })
     }
+    for (const wake of [...this.wakers]) wake()
     this.pump()
   }
 
@@ -137,9 +144,9 @@ export class Processor {
 
   private async fill(): Promise<void> {
     // 没有空位也要看一遍：request() 要的章节可能已经好了，要马上告诉它，不能等正在跑的请求
-    while (!this.error) {
+    while (!this.stopError) {
       const job = await this.nextJob()
-      if (!job || this.error || this.running.size >= MAX_CONCURRENT) return
+      if (!job || this.stopError || this.running.size >= MAX_CONCURRENT) return
       this.start(job)
     }
   }
@@ -160,7 +167,7 @@ export class Processor {
     urgentIds.forEach((id, i) => {
       const chapter = urgent[i]
       if (chapter && chapter.bookId === bookId) candidates.push(chapter)
-      else this.finish(id, { ok: false, error: { kind: 'internal', message: '找不到这一章' } })
+      else this.finish(id, { ok: false, error: { kind: 'cancelled', message: '找不到这一章' } })
     })
     for (const chapter of [...candidates, ...ahead]) {
       if (chapter.status === 'done') {
@@ -184,15 +191,15 @@ export class Processor {
   }
 
   private async run({ bookId, chapterId, batch }: Job): Promise<void> {
-    const { db, chat, sleep } = this.deps
+    const { db, chat } = this.deps
     const deps: RunDeps = { db, chat, serialize: (task) => this.serialize(task) }
     try {
       for (let retry = 0; ; retry++) {
         const outcome = await runBatch(deps, chapterId, batch)
         if (outcome.type === 'done') break
         if (RETRYABLE.has(outcome.error.kind) && retry < RETRY_DELAYS_MS.length) {
-          await sleep(RETRY_DELAYS_MS[retry]!)
-          if (this.error || this.bookId !== bookId) return // 别的请求已经让队列停下了，或者换了一本书
+          await this.wait(RETRY_DELAYS_MS[retry]!)
+          if (this.stopError || this.bookId !== bookId) return // 别的请求已经让队列停下了，或者换了一本书
           continue
         }
         await db.chapters.update(chapterId, { failReason: outcome.error.kind })
@@ -208,11 +215,23 @@ export class Processor {
     }
   }
 
+  /** 退避等待 ms 毫秒；resume() 会提前叫醒 */
+  private wait(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        this.wakers.delete(done)
+        resolve()
+      }
+      this.wakers.add(done)
+      void this.deps.sleep(ms).then(done)
+    })
+  }
+
   /** 停下：记下第一个原因，等着的 request() 都返回这个原因 */
   private stop(error: AiError): void {
-    const reason = this.error ?? error
-    if (!this.error) {
-      this.error = reason
+    const reason = this.stopError ?? error
+    if (!this.stopError) {
+      this.stopError = reason
       this.emit({ type: 'status' })
     }
     this.notifyAll({ ok: false, error: reason })

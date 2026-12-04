@@ -59,6 +59,13 @@ describe('callChat', () => {
     expect(await kindOf(async () => { throw new TransportError('timeout', 'aborted') })).toBe('timeout')
     expect(await kindOf(async () => { throw new Error('奇怪的错误') })).toBe('network')
   })
+
+  it('连不上时的原因只写错误的说明，不重复写 "TransportError:"', async () => {
+    const transport: Transport = async () => {
+      throw new TransportError('network', 'TypeError: Failed to fetch')
+    }
+    expect(await callChat(ai, [], transport)).toEqual({ ok: false, error: { kind: 'network', message: 'TypeError: Failed to fetch' } })
+  })
 })
 
 describe('readChatResponse', () => {

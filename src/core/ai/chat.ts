@@ -26,6 +26,8 @@ export type AiErrorKind =
   | 'badResponse'
   | 'truncated'
   | 'internal'
+  /** request() 被取消了（换了一本书、章节没了），不是出错 */
+  | 'cancelled'
 
 export interface AiError {
   kind: AiErrorKind
@@ -88,7 +90,7 @@ export async function callChat(
       timeoutMs,
     })
   } catch (e) {
-    return fail(e instanceof TransportError ? e.kind : 'network', String(e))
+    return fail(e instanceof TransportError ? e.kind : 'network', e instanceof Error ? e.message : String(e))
   }
   return readChatResponse(res)
 }
