@@ -75,12 +75,16 @@ export function validateResult(units: Unit[], result: AiResult, knownNames: stri
   // 3. 整块删掉的小块
   const used = new Set<number>()
   for (const m of result.messages) for (const id of [...m.u, ...(m.a ?? [])]) used.add(id)
+  // AI 当成对白的引号块。只引用一个词的引号（他说这叫「正义」）不是对白，旁边的字不是提示语，不能删
+  const dialogue = new Set(result.messages.filter((m) => m.k === 'd').flatMap((m) => m.u))
   for (const u of units) {
     if (used.has(u.id)) continue
     if (u.quoted) return fail(`对白小块 ${u.id} 被删掉了`)
     if (stripPunct(u.text) === '') continue // 只有标点的小块（比如 ＊＊＊）删掉不丢内容
     if (stripPunct(u.text).length > MAX_DELETE) return fail(`小块 ${u.id} 太长，不能整块删掉`)
-    const nearQuote = [byId.get(u.id - 1), byId.get(u.id + 1)].some((n) => n !== undefined && n.para === u.para && n.quoted)
+    const nearQuote = [byId.get(u.id - 1), byId.get(u.id + 1)].some(
+      (n) => n !== undefined && n.para === u.para && n.quoted && dialogue.has(n.id),
+    )
     if (!nearQuote) return fail(`小块 ${u.id} 不挨着对白，不能整块删掉`)
   }
 

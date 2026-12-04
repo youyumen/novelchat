@@ -116,6 +116,18 @@ describe('validateResult', () => {
     expect(validateResult(u, r, [])).toEqual({ ok: true })
   })
 
+  it('引号不是对白（只是引用一个词）时，旁边的字不能整块删掉', () => {
+    const u = splitUnits('我从来不曾如此感谢「身体能够行动」的状况。')
+    const r: AiResult = { characters: [], messages: [{ u: [1, 2], k: 'n' }] }
+    expect(reasonOf(validateResult(u, r, []))).toContain('不挨着对白')
+  })
+
+  it('引号是对白时，旁边的提示语可以整块删掉', () => {
+    const u = splitUnits('“走吧。”他说。')
+    const r: AiResult = { characters: [], messages: [{ u: [1], k: 'd', s: '陈默' }] }
+    expect(validateResult(u, r, ['陈默'])).toEqual({ ok: true })
+  })
+
   it('不同段的引号不算挨着', () => {
     const u = splitUnits('“走吧。”\n第二天。')
     const r: AiResult = { characters: [], messages: [{ u: [1], k: 'd', s: '陈默' }] }
