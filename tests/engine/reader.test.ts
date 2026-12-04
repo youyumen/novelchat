@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest'
+import { saveSendSpeed } from '../../src/db/settings'
+import { fillBatch, setup, shown, THREE } from './readerHelpers'
+
+describe('Reader：打开', () => {
+  it('打开一本书：预处理换到这本书，记下打开的时间；还没发过消息时聊天记录是空的', async () => {
+    const { db, bookId, chapters, clock, queue, reader } = await setup(THREE)
+    await reader.open(bookId)
+    expect(reader.bookId).toBe(bookId)
+    expect(queue.books).toEqual([bookId])
+    expect((await db.books.get(bookId))!.lastReadAt).toBe(clock.now())
+    expect(shown(reader)).toEqual([])
+    expect(reader.members().map((c) => c.name)).toEqual(['小助手'])
+    expect(reader.chapterList()).toEqual([
+      { id: chapters[0]!.id, title: '第一章 夜', inGroup: false, current: true },
+      { id: chapters[1]!.id, title: '第二章 雨', inGroup: false, current: false },
+      { id: chapters[2]!.id, title: '第三章 晴', inGroup: false, current: false },
+    ])
+  })
+
+  it('打开一本不存在的书什么都不做', async () => {
+    const { queue, reader } = await setup(THREE)
+    await reader.open('没有这本书')
+    expect(reader.bookId).toBeNull()
+    expect(queue.books).toEqual([])
+  })
+
+  it('关上：不再发，预处理也停下', async () => {
+    const { db, bookId, chapters, clock, queue, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。'])
+    await reader.open(bookId)
+    await reader.close()
+    expect(reader.bookId).toBeNull()
+    expect(queue.books).toEqual([bookId, null])
+    expect(clock.waits).toEqual([])
+    await wait(10_000)
+    expect((await db.chapters.get(chapters[0]!.id))!.sentCount).toBe(0)
+  })
+})
+
+describe('Reader：按速度发消息', () => {
+  it('"中"速：每条等 0.6 秒 + 每字 0.1 秒；人物第一次说话前有进群提示', async () => {
+    const { db, bookId, chapters, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '林晚：你好'])
+    await reader.open(bookId)
+    await wait(999)
+    expect(shown(reader)).toEqual([])
+    await wait(1) // "夜深了。"4 个字：1000 毫秒
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。'])
+    await wait(799)
+    expect(shown(reader)).toHaveLength(2)
+    await wait(1) // "你好"2 个字：800 毫秒
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '+林晚', '你好'])
+    expect((await db.chapters.get(chapters[0]!.id))!.sentCount).toBe(2)
+  })
+
+  it('"快"是一半，"慢"是两倍，"立刻"打开就全部发出来', async () => {
+    for (const [speed, first] of [['fast', 500], ['slow', 2000]] as const) {
+      const { db, bookId, chapters, clock, reader } = await setup(THREE)
+      await saveSendSpeed(db, speed)
+      await fillBatch(db, chapters[0]!.id, 0, ['夜深了。'])
+      await reader.open(bookId)
+      expect(reader.speed).toBe(speed)
+      expect(clock.waits).toEqual([first])
+    }
+    const { db, bookId, chapters, reader, settle } = await setup(THREE)
+    await saveSendSpeed(db, 'instant')
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '林晚：你好'])
+    await reader.open(bookId)
+    await settle()
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '+林晚', '你好'])
+  })
+
+  it('切到后台就不发；回到前台从头等这一条，离开的时间不补发', async () => {
+    const { db, bookId, chapters, clock, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '林晚：你好'])
+    await reader.open(bookId)
+    await wait(500)
+    reader.setForeground(false)
+    expect(clock.waits).toEqual([])
+    await wait(60_000)
+    expect(shown(reader)).toEqual([])
+    reader.setForeground(true)
+    expect(clock.waits).toEqual([1000])
+    await wait(1000)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。'])
+  })
+
+  it('发到还没生成的地方就等着；这一章存好下一批后接着发', async () => {
+    const { db, bookId, chapters, clock, queue, reader, wait } = await setup(THREE)
+    const id = chapters[0]!.id
+    await db.chapters.update(id, { batchCount: 2 })
+    await fillBatch(db, id, 0, ['夜深了。'])
+    await reader.open(bookId)
+    await wait(1000)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。'])
+    expect(clock.waits).toEqual([])
+    await fillBatch(db, id, 1, ['雨停了。'])
+    queue.batchDone(bookId, id)
+    await wait(1000)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '雨停了。'])
+  })
+
+  it('后面的批先存好也不能先发：要等前面的批', async () => {
+    const { db, bookId, chapters, clock, queue, reader, wait } = await setup(THREE)
+    const id = chapters[0]!.id
+    await db.chapters.update(id, { batchCount: 2 })
+    await reader.open(bookId)
+    await fillBatch(db, id, 1, ['雨停了。'])
+    queue.batchDone(bookId, id)
+    await wait(5000)
+    expect(shown(reader)).toEqual([])
+    expect(clock.waits).toEqual([])
+    await fillBatch(db, id, 0, ['夜深了。'])
+    queue.batchDone(bookId, id)
+    await wait(2000)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '雨停了。'])
+  })
+
+  it('别的章节存好一批，正在等的这一条不用重新等；别的书的不管', async () => {
+    const { db, bookId, chapters, clock, queue, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。'])
+    await reader.open(bookId)
+    await wait(300)
+    await fillBatch(db, chapters[1]!.id, 0, ['下雨了。'])
+    queue.batchDone(bookId, chapters[1]!.id)
+    queue.batchDone('别的书', chapters[0]!.id)
+    await wait(0)
+    expect(clock.waits).toEqual([700])
+  })
+})
+
+describe('Reader：换章', () => {
+  it('一章发完接着发下一章：换章时预处理跟着换', async () => {
+    const { db, bookId, chapters, queue, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。'])
+    await fillBatch(db, chapters[1]!.id, 0, ['下雨了。'])
+    await reader.open(bookId)
+    await wait(1000)
+    expect((await db.books.get(bookId))!.activeChapterId).toBe(chapters[1]!.id)
+    expect(queue.resumes).toBe(1)
+    await wait(1000)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '【第二章 雨】', '下雨了。'])
+    // 第二章也发完了，正在发的换成第三章（还没进群）；还没记过阅读位置时，高亮正在发的那一章
+    expect(reader.chapterList().map((c) => [c.inGroup, c.current])).toEqual([[true, false], [true, false], [false, true]])
+  })
+
+  it('下一章还没生成就等着，生成好了接着发', async () => {
+    const { db, bookId, chapters, queue, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。'])
+    await reader.open(bookId)
+    await wait(1000)
+    await fillBatch(db, chapters[1]!.id, 0, ['下雨了。'])
+    queue.batchDone(bookId, chapters[1]!.id)
+    await wait(1000)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '【第二章 雨】', '下雨了。'])
+  })
+
+  it('以前整章发过的章节不再发，直接显示出来，接着发后面没发完的', async () => {
+    const { db, bookId, chapters, reader, wait } = await setup(THREE)
+    for (const [i, text] of ['夜深了。', '下雨了。', '天晴了。'].entries()) await fillBatch(db, chapters[i]!.id, 0, [text])
+    await db.chapters.update(chapters[1]!.id, { sentCount: 1 }) // 以前跳到过第二章，读完了
+    await reader.open(bookId)
+    expect(shown(reader)).toEqual([]) // 排在正在发的那一章后面，先不显示
+    await wait(1000)
+    expect((await db.books.get(bookId))!.activeChapterId).toBe(chapters[2]!.id)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '【第二章 雨】', '下雨了。'])
+    await wait(1000)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '【第二章 雨】', '下雨了。', '【第三章 晴】', '天晴了。'])
+  })
+
+  it('最后一章发完就停下', async () => {
+    const { db, bookId, chapters, clock, reader, wait } = await setup('第一章\n正文。')
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。'])
+    await reader.open(bookId)
+    await wait(1000)
+    await wait(10_000)
+    expect(shown(reader)).toEqual(['【第一章】', '夜深了。'])
+    expect(clock.waits).toEqual([])
+  })
+})

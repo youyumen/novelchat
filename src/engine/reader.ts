@@ -1,0 +1,308 @@
+import { chapterTimes } from '../core/read/fakeTime'
+import { sendDelay, type SendSpeed } from '../core/read/speed'
+import { chaptersOf, messagesOf } from '../db/queries'
+import type { BookRow, ChapterRow, CharacterRow, MessageRow, NovelDb } from '../db/schema'
+import { getSettings } from '../db/settings'
+import type { Clock } from './clock'
+import { loadCharacters } from './commit'
+import type { Processor } from './processor'
+import {
+  buildTimeline,
+  charsOf,
+  fullySent,
+  readyCount,
+  visibleChapters,
+  type TimelineItem,
+} from './timeline'
+
+/** Reader 用到的预处理队列的那几个方法（测试里换成假的） */
+export type ReaderQueue = Pick<Processor, 'setBook' | 'request' | 'resume' | 'onChange'>
+
+export interface ReaderDeps {
+  db: NovelDb
+  queue: ReaderQueue
+  clock: Clock
+}
+
+/** 章节列表里的一项（查找聊天记录 → 文件，设计文档第 7 节） */
+export interface ChapterEntry {
+  id: string
+  title: string
+  /** 已经进群；没进群的显示成灰色 */
+  inGroup: boolean
+  /** 正在读的章节，高亮 */
+  current: boolean
+}
+
+/**
+ * 阅读引擎（设计文档 6.5–6.8）。一次只管一本书：最近打开的群。
+ * 把生成好的消息按速度一条条发进群里，处理你发的消息（指令和感言）、跳章、防剧透和阅读位置。
+ * 数据在内存里留一份，改动排着队一个个做、写进数据库；界面用 onChange 知道要刷新。
+ */
+export class Reader {
+  private book: BookRow | null = null
+  /** 本书的章节，按顺序 */
+  private chapters: ChapterRow[] = []
+  /** 读进内存的章节的全部消息，按 seq、sub 排好 */
+  private messages = new Map<string, MessageRow[]>()
+  private characters: CharacterRow[] = []
+  private speedNow: SendSpeed = 'normal'
+  /** 你发了"继续"、或者跳过来的章节：生成好的马上全部发出来，不按速度等 */
+  private rushChapterId: string | null = null
+  /** 在等着发的那一条，和取消定时的函数 */
+  private timer: { messageId: number; cancel: () => void } | null = null
+  private foreground = true
+  /** 每次打开、关上书都加一：旧的定时器和请求结果看到它变了就不管了 */
+  private generation = 0
+  private queue: Promise<void> = Promise.resolve()
+  private readonly listeners = new Set<() => void>()
+  private readonly deps: ReaderDeps
+
+  constructor(deps: ReaderDeps) {
+    this.deps = deps
+    deps.queue.onChange((event) => {
+      if (event.type === 'batch' && event.bookId === this.book?.id) this.later(() => this.onBatch(event.chapterId))
+    })
+  }
+
+  /** 打开着的书；没有是 null */
+  get bookId(): string | null {
+    return this.book?.id ?? null
+  }
+
+  /** 消息速度（所有书共用） */
+  get speed(): SendSpeed {
+    return this.speedNow
+  }
+
+  /** 显示的内容变了就通知（界面用来刷新）；返回取消订阅的函数 */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  /** 打开一本书（进群）：这本书接着往下发，预处理也换到这本书 */
+  open(bookId: string): Promise<void> {
+    return this.enqueue(async () => {
+      const { db, clock, queue } = this.deps
+      this.generation++
+      this.clearTimer()
+      const book = await db.books.get(bookId)
+      if (!book) return
+      this.book = book
+      this.chapters = await chaptersOf(db, bookId)
+      this.messages = new Map()
+      this.characters = await loadCharacters(db, bookId)
+      this.speedNow = (await getSettings(db)).sendSpeed
+      this.rushChapterId = null
+      for (const c of this.chapters) if (c.sentCount > 0 || c.id === book.activeChapterId) await this.loadMessages(c.id)
+      book.lastReadAt = clock.now()
+      await db.books.update(bookId, { lastReadAt: book.lastReadAt })
+      queue.setBook(bookId)
+      this.emit()
+      this.schedule()
+    })
+  }
+
+  /** 关上（比如解散了这个群）：不再发，也不再预处理 */
+  close(): Promise<void> {
+    return this.enqueue(async () => {
+      this.generation++
+      this.clearTimer()
+      this.book = null
+      this.chapters = []
+      this.messages = new Map()
+      this.characters = []
+      this.rushChapterId = null
+      this.deps.queue.setBook(null)
+      this.emit()
+    })
+  }
+
+  /** App 切到前台、后台：后台不发，回来接着发，离开的这段时间不补发 */
+  setForeground(on: boolean): void {
+    this.foreground = on
+    if (on) this.schedule()
+    else this.clearTimer()
+  }
+
+  /** 聊天记录里显示的东西，按顺序 */
+  timeline(): TimelineItem[] {
+    const book = this.book
+    const active = this.activeChapter()
+    if (!book || !active) return []
+    const narrator = this.characters.find((c) => c.isNarrator)
+    const times = chapterTimes(book.importedAt, book.fakeTimeSeed, this.chapters.length)
+    return buildTimeline(visibleChapters(this.chapters, active.index), (id) => this.messages.get(id) ?? [], times, narrator?.id ?? '')
+  }
+
+  /** 群成员（九宫格）：旁白和你读到过的人物，不含你自己；群人数是它的长度 + 1 */
+  members(): CharacterRow[] {
+    return this.characters.filter((c) => c.isNarrator || c.seen)
+  }
+
+  /** 人物，按 id 找（显示名字、头像用） */
+  character(id: string): CharacterRow | undefined {
+    return this.characters.find((c) => c.id === id)
+  }
+
+  /** 章节列表：没进群的是灰色，正在读的高亮 */
+  chapterList(): ChapterEntry[] {
+    const reading = this.book?.readPosition?.chapterId ?? this.book?.activeChapterId
+    return this.chapters.map((c) => ({ id: c.id, title: c.title, inGroup: c.sentCount > 0, current: c.id === reading }))
+  }
+
+  /** 排着的改动都做完了（测试用）：中间新排进来的也等 */
+  async settled(): Promise<void> {
+    let last: Promise<void> | null = null
+    while (last !== this.queue) {
+      last = this.queue
+      await last
+      await new Promise((resolve) => setTimeout(resolve, 0)) // 让刚有结果的请求、事件把后面的改动排进来
+    }
+  }
+
+  // ---- 下面是内部的 ----
+
+  private activeChapter(): ChapterRow | undefined {
+    const id = this.book?.activeChapterId
+    return this.chapters.find((c) => c.id === id)
+  }
+
+  /** 看正在发的那一章：有能发的就定好下一条什么时候发；整章发完了就换下一章 */
+  private schedule(): void {
+    const chapter = this.activeChapter()
+    const messages = chapter && this.messages.get(chapter.id)
+    if (!chapter || !messages || !this.foreground) return this.clearTimer()
+    if (chapter.sentCount < readyCount(chapter, messages)) {
+      if (this.rushChapterId === chapter.id || this.speedNow === 'instant') {
+        this.clearTimer()
+        this.later(() => this.sendReady(chapter))
+        return
+      }
+      const next = messages[chapter.sentCount]!
+      if (this.timer?.messageId === next.id) return // 已经在等这一条了：别的章节存好一批、你发感言，都不用重新等
+      this.clearTimer()
+      const generation = this.generation
+      const cancel = this.deps.clock.after(sendDelay(charsOf(next), this.speedNow), () => {
+        this.timer = null
+        if (generation === this.generation) this.later(() => this.sendNext(chapter, next.id))
+      })
+      this.timer = { messageId: next.id, cancel }
+      return
+    }
+    this.clearTimer()
+    if (fullySent(chapter, messages)) this.later(() => this.nextChapter(chapter))
+  }
+
+  private clearTimer(): void {
+    this.timer?.cancel()
+    this.timer = null
+  }
+
+  /** 定时到了：发出等着的那一条（中间你发了消息也没关系，它还是下一条） */
+  private async sendNext(chapter: ChapterRow, messageId: number): Promise<void> {
+    const messages = this.messages.get(chapter.id)
+    if (this.activeChapter() !== chapter || !messages) return
+    if (messages[chapter.sentCount]?.id === messageId) await this.sendUpTo(chapter, chapter.sentCount + 1)
+    this.schedule()
+  }
+
+  /** 能发的全部马上发出来（"继续"、跳过来的章节、速度是"立刻"） */
+  private async sendReady(chapter: ChapterRow): Promise<void> {
+    const messages = this.messages.get(chapter.id)
+    if (this.activeChapter() !== chapter || !messages) return
+    await this.sendUpTo(chapter, readyCount(chapter, messages))
+    this.schedule()
+  }
+
+  /** 发到第 count 条为止（不超过能发的） */
+  private async sendUpTo(chapter: ChapterRow, count: number): Promise<void> {
+    const messages = this.messages.get(chapter.id)!
+    const target = Math.min(count, readyCount(chapter, messages))
+    if (target <= chapter.sentCount) return
+    chapter.sentCount = target
+    await this.deps.db.chapters.update(chapter.id, { sentCount: target })
+    this.emit()
+  }
+
+  /** 这一章发完了：换到后面第一个没发完的章节，中间以前整章发过的章节直接显示出来 */
+  private async nextChapter(chapter: ChapterRow): Promise<void> {
+    if (this.activeChapter() !== chapter || !(await this.isFullySent(chapter))) return
+    const next = await this.firstUnsentFrom(chapter.index + 1)
+    if (next) await this.setActive(next)
+  }
+
+  /** 从第 index 章往后第一个没发完的章节；都发完了就是最后一章；后面没有章节了是 undefined */
+  private async firstUnsentFrom(index: number): Promise<ChapterRow | undefined> {
+    const later = this.chapters.filter((c) => c.index >= index)
+    for (const c of later) if (!(await this.isFullySent(c))) return c
+    return later[later.length - 1]
+  }
+
+  private async isFullySent(chapter: ChapterRow): Promise<boolean> {
+    return chapter.status === 'done' && fullySent(chapter, await this.loadMessages(chapter.id))
+  }
+
+  /** 换正在发的那一章：存进数据库，预处理跟着换 */
+  private async setActive(chapter: ChapterRow): Promise<void> {
+    const book = this.book!
+    book.activeChapterId = chapter.id
+    this.rushChapterId = null
+    await this.loadMessages(chapter.id)
+    await this.deps.db.books.update(book.id, { activeChapterId: chapter.id })
+    this.deps.queue.resume() // 预处理按新的"正在发的那一章 + 后面 10 章"来
+    this.emit()
+    this.schedule()
+  }
+
+  /** 预处理存好了一批：更新这一章，消息重新读，人物也重新读（可能有新人物、改了名字） */
+  private async onBatch(chapterId: string): Promise<void> {
+    const chapter = this.chapters.find((c) => c.id === chapterId)
+    const fresh = await this.deps.db.chapters.get(chapterId)
+    if (!this.book || !chapter || !fresh) return
+    chapter.doneBatches = fresh.doneBatches
+    chapter.status = fresh.status
+    chapter.rawFallback = fresh.rawFallback
+    chapter.failReason = fresh.failReason
+    if (this.messages.has(chapterId)) {
+      this.messages.delete(chapterId)
+      await this.loadMessages(chapterId)
+    }
+    this.characters = await loadCharacters(this.deps.db, this.book.id)
+    this.emit()
+    this.schedule()
+  }
+
+  private async loadMessages(chapterId: string): Promise<MessageRow[]> {
+    const loaded = this.messages.get(chapterId)
+    if (loaded) return loaded
+    const list = await messagesOf(this.deps.db, chapterId)
+    this.messages.set(chapterId, list)
+    return list
+  }
+
+  private emit(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener()
+      } catch (e) {
+        console.error('Reader 的监听函数出错', e) // 界面的问题不能让发消息停下
+      }
+    }
+  }
+
+  /** 改动一个接一个做（前一个出错不影响后一个）。出错写进日志，返回的 Promise 也带着这个错误 */
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    const run = this.queue.then(task)
+    this.queue = run.catch((e: unknown) => console.error('Reader 出错', e))
+    return run
+  }
+
+  /** 排进去就不管了（出错已经写进日志） */
+  private later(task: () => Promise<void>): void {
+    this.enqueue(task).catch(() => undefined)
+  }
+}
