@@ -40,3 +40,15 @@ export function formatChatTime(time: number, now: number): string {
   const md = `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
   return d.getFullYear() === today.getFullYear() ? md : `${d.getFullYear()}年${md}`
 }
+
+/** 聊天列表右上角的时间（真微信的列表只写到日子）：今天"16:55"、昨天"昨天"、一周内"星期二"、今年"11月3日"、更早"2025年11月3日" */
+export function formatListTime(time: number, now: number): string {
+  const d = new Date(time)
+  const today = new Date(now)
+  const days = Math.round((dayStart(today) - dayStart(d)) / (24 * HOUR))
+  if (days <= 0) return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  if (days === 1) return '昨天'
+  if (days < 7) return WEEKDAYS[d.getDay()]!
+  const md = `${d.getMonth() + 1}月${d.getDate()}日`
+  return d.getFullYear() === today.getFullYear() ? md : `${d.getFullYear()}年${md}`
+}
