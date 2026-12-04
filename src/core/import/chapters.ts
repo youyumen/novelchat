@@ -33,7 +33,7 @@ export function headingLabel(title: string): string {
   const match = HEADING.exec(title)
   if (!match) return title
   const label = match[1]!.replace(/\s/g, '')
-  if (/[卷集部篇]$/.test(label)) {
+  if (/[卷集部篇]$|^(?:番外|外传)/.test(label)) {
     const chapter = CHAPTER_AFTER_VOLUME.exec(title.slice(match[0].length))
     if (chapter) return label + chapter[0].replace(/\s/g, '')
   }

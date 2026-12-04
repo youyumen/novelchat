@@ -45,6 +45,13 @@ describe('headingLabel', () => {
     expect(headingLabel('外传 2')).toBe('外传2')
   })
 
+  it('番外和外传后面带章号的：连章号一起，每章的书签才不一样', () => {
+    expect(headingLabel('番外 第一章 重逢')).toBe('番外第一章')
+    expect(headingLabel('番外 第二章 再会')).toBe('番外第二章')
+    expect(headingLabel('外传 第3话')).toBe('外传第3话')
+    expect(headingLabel('番外一')).toBe('番外一')
+  })
+
   it('不是这种标题就用整个标题', () => {
     expect(headingLabel('开头')).toBe('开头')
     expect(headingLabel('第 2 段')).toBe('第 2 段')
