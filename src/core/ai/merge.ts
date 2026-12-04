@@ -1,5 +1,5 @@
 import type { CharacterRef, MessageDraft, Unit } from '../model'
-import { splitLongNarration } from '../parse/longNarration'
+import { endsSentence, splitLongNarration } from '../parse/longNarration'
 import { PAIRS, renderUnit } from '../parse/units'
 import type { AiResult } from './protocol'
 
@@ -60,14 +60,32 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
       .join('')
 
   const messages: MessageDraft[] = []
+  /** 还没发出去的旁白：后面同一段的旁白可能要拼上来 */
+  let pending: { unitIds: number[]; text: string; lastPara: number } | null = null
+  const flushNarration = () => {
+    if (pending === null) return
+    for (const text of splitLongNarration(pending.text)) {
+      messages.push({ unitIds: [...pending.unitIds], kind: 'narration', text, speakerId: narrator.id })
+    }
+    pending = null
+  }
+  const paraOf = (id: number) => byId.get(id)!.para
+
   for (const m of result.messages) {
     const unitIds = [...m.u, ...(m.a ?? [])].sort((a, b) => a - b)
     if (m.k === 'n') {
-      for (const text of splitLongNarration(m.t ?? textOf(m.u, true))) {
-        messages.push({ unitIds: [...unitIds], kind: 'narration', text, speakerId: narrator.id })
+      const text = m.t ?? textOf(m.u, true)
+      const lastPara = paraOf(unitIds[unitIds.length - 1]!)
+      // AI 有时把一句话从引用的词那里拆成两条旁白。同一段里紧挨着、前一条又没说完一句话的，拼回去
+      if (pending !== null && pending.lastPara === paraOf(unitIds[0]!) && !endsSentence(pending.text)) {
+        pending = { unitIds: [...new Set([...pending.unitIds, ...unitIds])].sort((a, b) => a - b), text: pending.text + text, lastPara }
+      } else {
+        flushNarration()
+        pending = { unitIds, text, lastPara }
       }
       continue
     }
+    flushNarration()
     const draft: MessageDraft = {
       unitIds,
       kind: m.k === 'd' ? 'dialogue' : 'action',
@@ -77,6 +95,7 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
     if (m.a !== undefined) draft.action = m.at ?? textOf(m.a, true)
     messages.push(draft)
   }
+  flushNarration()
 
   return { messages, newCharacters, aliasUpdates }
 }

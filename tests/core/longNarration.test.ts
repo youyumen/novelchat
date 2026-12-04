@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { splitLongNarration, splitSentences } from '../../src/core/parse/longNarration'
+import { endsSentence, splitLongNarration, splitSentences } from '../../src/core/parse/longNarration'
 
 const s30 = '一'.repeat(29) + '。'
 
@@ -43,5 +43,12 @@ describe('splitLongNarration', () => {
     const first = '他说“' + '三'.repeat(40) + '。”'
     const second = '四'.repeat(39) + '。'
     expect(splitLongNarration(first + second)).toEqual([first, second])
+  })
+})
+
+describe('endsSentence', () => {
+  it('最后是句末标点（后面可以跟后引号、后括号）才算说完一句话', () => {
+    expect(['他走了。', '真的吗？', '说不定……', '「走吧。」', '（他笑了！）', '"好。" '].map(endsSentence)).toEqual([true, true, true, true, true, true])
+    expect(['这是这个国家的', '我很感谢「身体能够行动」', '他说：', '虽然我不好，但', '──'].map(endsSentence)).toEqual([false, false, false, false, false])
   })
 })

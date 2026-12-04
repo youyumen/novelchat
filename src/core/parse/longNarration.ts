@@ -29,6 +29,15 @@ export function splitSentences(text: string): string[] {
   return sentences
 }
 
+const CLOSERS = '”’」』）)】"'
+
+/** 最后是句末标点（后面可以跟后引号、后括号）才算说完了一句话 */
+export function endsSentence(text: string): boolean {
+  let end = text.trimEnd()
+  while (end !== '' && CLOSERS.includes(end.charAt(end.length - 1))) end = end.slice(0, -1)
+  return end !== '' && ENDS.includes(end.charAt(end.length - 1))
+}
+
 /** 超过 80 字的旁白按句子凑成几条，每条尽量不超过 80 字 */
 export function splitLongNarration(text: string, max = MAX_NARRATION): string[] {
   if (text.length <= max) return [text]

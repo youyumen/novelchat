@@ -152,6 +152,47 @@ describe('mergeResult', () => {
     expect(out.messages.map((m) => m.text)).toEqual([s30 + s30, s30])
   })
 
+  it('同一段里相邻的旁白，前一条没说完一句话，拼回一条', () => {
+    const units = splitUnits('喂喂，这是这个国家的「痛痛飞走」吗？')
+    const twoParts: AiResult = { characters: [], messages: [{ u: [1, 2], k: 'n' }, { u: [3], k: 'n' }] }
+    expect(mergeResult(units, twoParts, [NARRATOR], idMaker()).messages).toEqual([
+      { unitIds: [1, 2, 3], kind: 'narration', text: '喂喂，这是这个国家的「痛痛飞走」吗？', speakerId: 'n' },
+    ])
+    const threeParts: AiResult = { characters: [], messages: [{ u: [1], k: 'n' }, { u: [2], k: 'n' }, { u: [3], k: 'n' }] }
+    expect(mergeResult(units, threeParts, [NARRATOR], idMaker()).messages.map((m) => m.text)).toEqual(['喂喂，这是这个国家的「痛痛飞走」吗？'])
+  })
+
+  it('前一条已经说完一句话、不在同一段、中间隔着别的消息，都不拼', () => {
+    const sentences: AiResult = { characters: [], messages: [{ u: [1], k: 'n', t: '他走了。' }, { u: [1], k: 'n', t: '她来了。' }] }
+    expect(mergeResult(splitUnits('他走了。她来了。'), sentences, [NARRATOR], idMaker()).messages.map((m) => m.text)).toEqual(['他走了。', '她来了。'])
+    const quoteEnds: AiResult = { characters: [], messages: [{ u: [1, 2], k: 'n' }, { u: [3], k: 'n' }] }
+    expect(mergeResult(splitUnits('他说这叫“正义。”我不信。'), quoteEnds, [NARRATOR], idMaker()).messages).toHaveLength(2)
+    const paras: AiResult = { characters: [], messages: [{ u: [1], k: 'n' }, { u: [2], k: 'n' }] }
+    expect(mergeResult(splitUnits('他走到\n门口。'), paras, [NARRATOR], idMaker()).messages).toHaveLength(2)
+    const between: AiResult = {
+      characters: [],
+      messages: [
+        { u: [1], k: 'n', t: '他走到门口，' },
+        { u: [1], k: 'm', s: '陈默', t: '笑了笑，' },
+        { u: [1], k: 'n', t: '转身就走' },
+      ],
+    }
+    const out = mergeResult(splitUnits('他走到门口，陈默笑了笑，转身就走'), between, [NARRATOR], idMaker())
+    expect(out.messages.map((m) => m.text)).toEqual(['他走到门口，', '笑了笑，', '转身就走'])
+  })
+
+  it('拼回以后超过 80 字，再按句子拆开', () => {
+    const head = '一'.repeat(40)
+    const tail = '二'.repeat(20) + '？'
+    const last = '三'.repeat(29) + '。'
+    const result: AiResult = { characters: [], messages: [{ u: [1, 2], k: 'n' }, { u: [3], k: 'n' }] }
+    const out = mergeResult(splitUnits(`${head}「词」${tail}${last}`), result, [NARRATOR], idMaker())
+    expect(out.messages.map((m) => [m.text, m.unitIds])).toEqual([
+      [`${head}「词」${tail}`, [1, 2, 3]],
+      [last, [1, 2, 3]],
+    ])
+  })
+
   it('对白带动作但没给动作文字时，动作用原文', () => {
     const result: AiResult = { characters: [], messages: [{ u: [1], k: 'd', a: [2] }] }
     const out = mergeResult(splitUnits('“走吧。”他说。'), result, [NARRATOR], idMaker())
