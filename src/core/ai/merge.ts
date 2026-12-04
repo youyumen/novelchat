@@ -1,6 +1,7 @@
 import type { CharacterRef, MessageDraft, Unit } from '../model'
 import { endsSentence, splitLongNarration } from '../parse/longNarration'
 import { PAIRS, renderUnit } from '../parse/units'
+import { PROTAGONIST } from './prompt'
 import type { AiResult } from './protocol'
 
 /** 对白气泡不带引号：AI 改过的对白文字如果整个包在一对引号里，去掉这对引号 */
@@ -16,8 +17,8 @@ export interface MergeOutput {
   messages: MessageDraft[]
   /** 这一批新出现的人物 */
   newCharacters: CharacterRef[]
-  /** 已有人物加了别名的，给出完整的新别名列表 */
-  aliasUpdates: { id: string; aliases: string[] }[]
+  /** 已有人物改了名字或加了别名的，给出完整的名字和别名列表 */
+  characterUpdates: { id: string; name: string; aliases: string[] }[]
 }
 
 /** 把通过检查的一批 AI 返回变成消息草稿（设计文档 6.4"合并"）。不改传进来的 characters。 */
@@ -26,7 +27,7 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
   if (!narrator) throw new Error('缺少旁白')
 
   const people = characters.filter((c) => !c.isNarrator).map((c) => ({ ...c, aliases: [...c.aliases] }))
-  const aliasCount = new Map(people.map((c) => [c.id, c.aliases.length]))
+  const before = new Map(people.map((c) => [c.id, { name: c.name, aliasCount: c.aliases.length }]))
   const newCharacters: CharacterRef[] = []
   const byName = (name: string) => people.find((c) => c.name === name)
   const byAlias = (name: string) => people.find((c) => c.aliases.includes(name))
@@ -44,9 +45,19 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
       newCharacters.push(target)
     }
   }
-  const aliasUpdates = people
-    .filter((c) => !newCharacters.includes(c) && c.aliases.length !== aliasCount.get(c.id))
-    .map((c) => ({ id: c.id, aliases: c.aliases }))
+  // "主角"是 AI 看不出第一人称的"我"叫什么时的临时叫法：有了真名就改用真名，"主角"留作别名，AI 以后写"主角"也认得
+  for (const c of people) {
+    if (c.name !== PROTAGONIST || c.aliases.length === 0) continue
+    const [realName, ...rest] = c.aliases
+    c.name = realName!
+    c.aliases = [PROTAGONIST, ...rest]
+  }
+  const characterUpdates = people
+    .filter((c) => {
+      const old = before.get(c.id)
+      return old !== undefined && (c.name !== old.name || c.aliases.length !== old.aliasCount)
+    })
+    .map((c) => ({ id: c.id, name: c.name, aliases: c.aliases }))
 
   const byId = new Map(units.map((u) => [u.id, u]))
   /** 原文拼起来；跨段的地方换行 */
@@ -97,5 +108,5 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
   }
   flushNarration()
 
-  return { messages, newCharacters, aliasUpdates }
+  return { messages, newCharacters, characterUpdates }
 }

@@ -33,7 +33,7 @@ export async function commitBatch(db: NovelDb, chapterId: string, batch: number,
 
     let drafts: MessageDraft[]
     if (result.kind === 'ai') {
-      const { newCharacters, aliasUpdates, messages } = result.output
+      const { newCharacters, characterUpdates, messages } = result.output
       const people = await db.characters.where('bookId').equals(bookId).filter((c) => !c.isNarrator).count()
       await db.characters.bulkAdd(
         newCharacters.map((c, i): CharacterRow => ({
@@ -46,7 +46,7 @@ export async function commitBatch(db: NovelDb, chapterId: string, batch: number,
           seen: false,
         })),
       )
-      for (const u of aliasUpdates) await db.characters.update(u.id, { aliases: [...u.aliases] })
+      for (const u of characterUpdates) await db.characters.update(u.id, { name: u.name, aliases: [...u.aliases] })
       drafts = messages
     } else {
       drafts = result.messages

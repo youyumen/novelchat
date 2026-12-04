@@ -18,7 +18,7 @@ describe('mergeResult', () => {
     const before = structuredClone(chars)
     const out = mergeResult(splitUnits(EXAMPLE_TEXT), EXAMPLE_RESULT, chars, idMaker())
     expect(out.newCharacters).toEqual([{ id: 'c2', name: '陈默', aliases: ['小默', '陈先生'], isNarrator: false }])
-    expect(out.aliasUpdates).toEqual([])
+    expect(out.characterUpdates).toEqual([])
     expect(out.messages).toEqual([
       { unitIds: [1], kind: 'narration', text: '林晚推开门，屋里一片漆黑。', speakerId: 'n' },
       { unitIds: [2, 3], kind: 'dialogue', text: '有人吗？', action: '小声问', speakerId: 'c1' },
@@ -39,7 +39,7 @@ describe('mergeResult', () => {
     const before = structuredClone(chars)
     const out = mergeResult(splitUnits('“走吧。”'), result, chars, idMaker())
     expect(out.newCharacters).toEqual([])
-    expect(out.aliasUpdates).toEqual([{ id: 'c9', aliases: ['小默', '陈先生'] }])
+    expect(out.characterUpdates).toEqual([{ id: 'c9', name: '陈默', aliases: ['小默', '陈先生'] }])
     expect(out.messages).toEqual([{ unitIds: [1], kind: 'dialogue', text: '走吧。', speakerId: 'c9' }])
     expect(chars).toEqual(before) // 不改传进来的对象
   })
@@ -70,7 +70,7 @@ describe('mergeResult', () => {
     const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: ['小默'], isNarrator: false }
     const result: AiResult = { characters: [{ name: '林晚', aliases: ['小默'] }], messages: [{ u: [1], k: 'd', s: '小默' }] }
     const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, LINWAN, chenmo], idMaker())
-    expect(out.aliasUpdates).toEqual([])
+    expect(out.characterUpdates).toEqual([])
     expect(out.messages[0]!.speakerId).toBe('c9')
   })
 
@@ -81,7 +81,7 @@ describe('mergeResult', () => {
     }
     const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, LINWAN], idMaker())
     expect(out.newCharacters).toEqual([{ id: 'c2', name: '王五', aliases: ['老王'], isNarrator: false }])
-    expect(out.aliasUpdates).toEqual([])
+    expect(out.characterUpdates).toEqual([])
     expect(out.messages[0]!.speakerId).toBe('c2')
   })
 
@@ -96,7 +96,7 @@ describe('mergeResult', () => {
     const result: AiResult = { characters: [{ name: '王五', aliases: ['大哥'] }], messages: [{ u: [1], k: 'd', s: '王五' }] }
     const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, chenmo], idMaker())
     expect(out.newCharacters).toEqual([{ id: 'c2', name: '王五', aliases: [], isNarrator: false }])
-    expect(out.aliasUpdates).toEqual([])
+    expect(out.characterUpdates).toEqual([])
     expect(out.messages[0]!.speakerId).toBe('c2')
   })
 
@@ -105,7 +105,7 @@ describe('mergeResult', () => {
     const result: AiResult = { characters: [{ name: '陈先生', aliases: ['陈默'] }], messages: [{ u: [1], k: 'd', s: '陈先生' }] }
     const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, chenmo], idMaker())
     expect(out.newCharacters).toEqual([])
-    expect(out.aliasUpdates).toEqual([{ id: 'c9', aliases: ['小默', '陈先生'] }])
+    expect(out.characterUpdates).toEqual([{ id: 'c9', name: '陈默', aliases: ['小默', '陈先生'] }])
     expect(out.messages[0]!.speakerId).toBe('c9')
   })
 
@@ -127,8 +127,37 @@ describe('mergeResult', () => {
     const result: AiResult = { characters: [{ name: '默哥', aliases: ['小默'] }], messages: [{ u: [1], k: 'd', s: '默哥' }] }
     const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, chenmo], idMaker())
     expect(out.newCharacters).toEqual([{ id: 'c2', name: '默哥', aliases: [], isNarrator: false }])
-    expect(out.aliasUpdates).toEqual([])
+    expect(out.characterUpdates).toEqual([])
     expect(out.messages[0]!.speakerId).toBe('c2')
+  })
+
+  it('"主角"有了真名：真名当名字，"主角"变成别名；之后写"主角"的还是他', () => {
+    const hero: CharacterRef = { id: 'c9', name: '主角', aliases: [], isNarrator: false }
+    const result: AiResult = { characters: [{ name: '主角', aliases: ['鲁迪', '鲁迪乌斯'] }], messages: [{ u: [1], k: 'd', s: '主角' }] }
+    const chars = [NARRATOR, hero]
+    const before = structuredClone(chars)
+    const out = mergeResult(splitUnits('“走吧。”'), result, chars, idMaker())
+    expect(out.newCharacters).toEqual([])
+    expect(out.characterUpdates).toEqual([{ id: 'c9', name: '鲁迪', aliases: ['主角', '鲁迪乌斯'] }])
+    expect(out.messages[0]!.speakerId).toBe('c9')
+    expect(chars).toEqual(before)
+  })
+
+  it('"主角"以前就有了别名（还没改名的旧数据），这一批没加新别名也改用真名', () => {
+    const hero: CharacterRef = { id: 'c9', name: '主角', aliases: ['鲁迪'], isNarrator: false }
+    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'd', s: '鲁迪' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, hero], idMaker())
+    expect(out.characterUpdates).toEqual([{ id: 'c9', name: '鲁迪', aliases: ['主角'] }])
+    expect(out.messages[0]!.speakerId).toBe('c9')
+  })
+
+  it('新人物叫"主角"：带着真名就用真名，没有真名就先叫"主角"', () => {
+    const named: AiResult = { characters: [{ name: '主角', aliases: ['鲁迪'] }], messages: [{ u: [1], k: 'd', s: '主角' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), named, [NARRATOR], idMaker())
+    expect(out.newCharacters).toEqual([{ id: 'c2', name: '鲁迪', aliases: ['主角'], isNarrator: false }])
+    expect(out.messages[0]!.speakerId).toBe('c2')
+    const unnamed: AiResult = { characters: [{ name: '主角', aliases: [] }], messages: [{ u: [1], k: 'd', s: '主角' }] }
+    expect(mergeResult(splitUnits('“走吧。”'), unnamed, [NARRATOR], idMaker()).newCharacters[0]!.name).toBe('主角')
   })
 
   it('AI 改过的对白文字整个包在一对引号里时，去掉这对引号', () => {

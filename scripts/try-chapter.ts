@@ -106,9 +106,12 @@ async function main(): Promise<void> {
         const r = interpretReply(reply.content, output, characters, () => `p${nextId++}`)
         if (r.ok) {
           characters.push(...r.output.newCharacters)
-          for (const u of r.output.aliasUpdates) {
+          for (const u of r.output.characterUpdates) {
             const c = characters.find((x) => x.id === u.id)
-            if (c) c.aliases = u.aliases
+            if (c) {
+            c.name = u.name
+            c.aliases = u.aliases
+          }
           }
           messages = r.output.messages
         } else {

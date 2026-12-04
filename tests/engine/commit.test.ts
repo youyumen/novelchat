@@ -36,7 +36,7 @@ describe('commitBatch', () => {
       kind: 'ai',
       output: {
         newCharacters: [{ id: 'p1', name: '林晚', aliases: ['晚晚'], isNarrator: false }],
-        aliasUpdates: [],
+        characterUpdates: [],
         messages: [say('第一句', narratorId), say('第二句', 'p1', 'dialogue')],
       },
     }
@@ -58,7 +58,7 @@ describe('commitBatch', () => {
     expect(half).toMatchObject({ doneBatches: [1], status: 'pending', rawFallback: true })
     expect(readyBatchCount(half)).toBe(0)
 
-    await commitBatch(db, chapterId, 0, { kind: 'ai', output: { newCharacters: [], aliasUpdates: [], messages: [say('前', narratorId)] } })
+    await commitBatch(db, chapterId, 0, { kind: 'ai', output: { newCharacters: [], characterUpdates: [], messages: [say('前', narratorId)] } })
     expect(await db.chapters.get(chapterId)).toMatchObject({ doneBatches: [0, 1], status: 'done', rawFallback: true })
     expect((await messagesOf(db, chapterId)).map((m) => [m.seq, m.text])).toEqual([
       [0, '前'],
@@ -75,24 +75,24 @@ describe('commitBatch', () => {
     expect(await db.messages.count()).toBe(1)
   })
 
-  it('新人物的颜色接着往下排，新别名存进去，清掉上次的失败原因', async () => {
+  it('新人物的颜色接着往下排，改的名字和新别名存进去，清掉上次的失败原因', async () => {
     const { db, bookId, chapterId } = await setup()
     await db.chapters.update(chapterId, { failReason: 'network' })
     await commitBatch(db, chapterId, 0, {
       kind: 'ai',
-      output: { newCharacters: [{ id: 'p1', name: '林晚', aliases: [], isNarrator: false }], aliasUpdates: [], messages: [] },
+      output: { newCharacters: [{ id: 'p1', name: '主角', aliases: [], isNarrator: false }], characterUpdates: [], messages: [] },
     })
     await commitBatch(db, chapterId, 1, {
       kind: 'ai',
       output: {
         newCharacters: [{ id: 'p2', name: '陈默', aliases: [], isNarrator: false }],
-        aliasUpdates: [{ id: 'p1', aliases: ['晚晚'] }],
+        characterUpdates: [{ id: 'p1', name: '林晚', aliases: ['主角', '晚晚'] }],
         messages: [],
       },
     })
     expect((await loadCharacters(db, bookId)).map((c) => [c.name, c.colorIndex, c.aliases])).toEqual([
       ['小助手', 0, []],
-      ['林晚', 0, ['晚晚']],
+      ['林晚', 0, ['主角', '晚晚']],
       ['陈默', 1, []],
     ])
     expect((await db.chapters.get(chapterId))!.failReason).toBeUndefined()
