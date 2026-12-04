@@ -158,7 +158,7 @@ export class Reader {
     if (!book || !active) return []
     const narrator = this.characters.find((c) => c.isNarrator)
     const times = chapterTimes(book.importedAt, book.fakeTimeSeed, this.chapters.length)
-    return buildTimeline(visibleChapters(this.chapters, active.index), (id) => this.messages.get(id) ?? [], times, narrator?.id ?? '')
+    return buildTimeline(visibleChapters(this.chapters, active.index), (id) => this.messages.get(id) ?? [], times, narrator?.id ?? '', book.fakeTimeSeed)
   }
 
   /** 群成员（九宫格）：旁白和你读到过的人物，不含你自己；群人数是它的长度 + 1 */

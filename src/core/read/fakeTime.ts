@@ -2,7 +2,7 @@ export const MINUTE = 60_000
 export const HOUR = 60 * MINUTE
 
 /** 0 到 1 之间的伪随机数：同样的 seed 和 i 每次都一样 */
-function pseudoRandom(seed: number, i: number): number {
+export function pseudoRandom(seed: number, i: number): number {
   let t = (seed + Math.imul(i + 1, 0x9e3779b9)) >>> 0
   t = Math.imul(t ^ (t >>> 15), t | 1)
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61)

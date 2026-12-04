@@ -1,11 +1,19 @@
+import { gapTimes, isSceneBreak } from '../core/read/sceneBreak'
 import type { ChapterRow, MessageRow, ReadPosition } from '../db/schema'
 import { readyBatchCount, SEQ_STRIDE } from './commit'
 
-/** 聊天记录里的一项：章节分隔条（假时间，点一下显示章节名）、进群提示、消息 */
+/**
+ * 聊天记录里的一项：章节分隔条（假时间，点一下显示章节名）、进群提示、换场景的时间、消息。
+ * gap：旁白里只有符号的一行（"★　★　★"），显示成居中灰字的时间；带着原来那条消息，阅读位置可能落在它上面
+ */
 export type TimelineItem =
   | { type: 'divider'; chapterId: string; title: string; time: number }
   | { type: 'join'; characterId: string }
+  | { type: 'gap'; message: MessageRow; time: number }
   | { type: 'message'; message: MessageRow }
+
+/** 旁白里换场景的分隔行（设计文档第 5 节） */
+const isGap = (m: MessageRow): boolean => m.kind === 'narration' && isSceneBreak(m.text)
 
 /**
  * 一章里现在能发的条数（设计文档 6.5、6.6）：从第 0 批起连着存好的几批的消息，加上你发的消息。
@@ -31,20 +39,31 @@ export function visibleChapters(chapters: ChapterRow[], activeIndex: number): Ch
 
 /**
  * 聊天记录（设计文档第 5 节"显示时计算"）：每章开头一个分隔条，然后是这一章已经发出的消息；
- * 每个人物在显示的消息里最早一条之前，加一条进群提示（旁白、某人、你自己没有）。
- * chapters：要显示的章节（visibleChapters 的结果）；messagesOf：一章的全部消息，按 seq、sub 排好；times：每章的假时间，按 index 取
+ * 每个人物在显示的消息里最早一条之前，加一条进群提示（旁白、某人、你自己没有）；
+ * 旁白里换场景的行换成时间（gapTimes，种子是 seed + 章节 index × 1000）。
+ * chapters：要显示的章节（visibleChapters 的结果）；messagesOf：一章的全部消息，按 seq、sub 排好；times：每章的假时间，按 index 取；
+ * seed：这本书的 fakeTimeSeed
  */
 export function buildTimeline(
   chapters: ChapterRow[],
   messagesOf: (chapterId: string) => MessageRow[],
   times: number[],
   narratorId: string,
+  seed = 0,
 ): TimelineItem[] {
   const items: TimelineItem[] = []
   const joined = new Set<string>()
   for (const chapter of chapters) {
-    items.push({ type: 'divider', chapterId: chapter.id, title: chapter.title, time: times[chapter.index] ?? 0 })
-    for (const message of messagesOf(chapter.id).slice(0, chapter.sentCount)) {
+    const time = times[chapter.index] ?? 0
+    items.push({ type: 'divider', chapterId: chapter.id, title: chapter.title, time })
+    const sent = messagesOf(chapter.id).slice(0, chapter.sentCount)
+    const gaps = gapTimes(time, times[chapter.index + 1], sent.filter(isGap).length, seed + chapter.index * 1000)
+    let gapAt = 0
+    for (const message of sent) {
+      if (isGap(message)) {
+        items.push({ type: 'gap', message, time: gaps[gapAt++]! })
+        continue
+      }
       const who = message.kind === 'mine' ? null : message.speakerId
       if (who !== null && who !== narratorId && !joined.has(who)) {
         joined.add(who)
@@ -57,12 +76,13 @@ export function buildTimeline(
 }
 
 /**
- * 右下角"N 条新消息"（需求 READ-12）：读到的那条消息所在的章节里，后面已经发出的条数（不算你自己发的）；
+ * 右下角"N 条新消息"（需求 READ-12）：读到的那条消息所在的章节里，后面已经发出的条数（不算你自己发的，也不算换场景的行）；
  * 已经读到这一章最后一条时，算下一章已经发出的条数。lastId：点一下跳到的消息（那一章已经发出的最后一条）。
  * 还没读过（readMessageId 是 null）就从第一章开头算。
  */
 export function unreadBelow(items: TimelineItem[], readMessageId: number | null): { count: number; lastId: number | null } {
-  const messages = items.flatMap((item) => (item.type === 'message' ? [item.message] : []))
+  const messages = items.flatMap((item) => (item.type === 'message' || item.type === 'gap' ? [item.message] : []))
+  const gapIds = new Set(items.flatMap((item) => (item.type === 'gap' ? [item.message.id] : [])))
   const none = { count: 0, lastId: null }
   if (messages.length === 0) return none
   const readAt = readMessageId === null ? -1 : messages.findIndex((m) => m.id === readMessageId)
@@ -72,7 +92,7 @@ export function unreadBelow(items: TimelineItem[], readMessageId: number | null)
     messages.forEach((m, i) => {
       if (m.chapterId !== chapterId) return
       lastId = m.id
-      if (i > readAt && m.kind !== 'mine') count++
+      if (i > readAt && m.kind !== 'mine' && !gapIds.has(m.id)) count++
     })
     return { count, lastId }
   }

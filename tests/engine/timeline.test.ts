@@ -43,7 +43,7 @@ const msg = (chapterId: string, seq: number, more: Partial<MessageRow> = {}): Me
 const mine = (chapterId: string, seq: number, sub = 1, text = '感言') =>
   msg(chapterId, seq, { sub, kind: 'mine', unitIds: [], speakerId: null, text })
 const texts = (items: TimelineItem[]) =>
-  items.map((i) => (i.type === 'message' ? i.message.text : i.type === 'join' ? `进群:${i.characterId}` : `分隔:${i.chapterId}`))
+  items.map((i) => (i.type === 'message' ? i.message.text : i.type === 'join' ? `进群:${i.characterId}` : i.type === 'gap' ? `换场景:${i.message.text}` : `分隔:${i.chapterId}`))
 
 describe('readyCount、fullySent', () => {
   it('从第 0 批起连着存好的批，加上你发的消息，才能发', () => {
@@ -86,6 +86,25 @@ describe('buildTimeline', () => {
     expect(items[0]).toEqual({ type: 'divider', chapterId: 'c0', title: '第0章', time: 100 })
     expect(items[6]).toMatchObject({ type: 'divider', time: 300 })
   })
+
+  it('旁白里只有符号的行换成换场景的时间：在这一章和下一章的时间中间；人物说的"……"照样是消息', () => {
+    const MIN = 60_000
+    const lists: Record<string, MessageRow[]> = {
+      c0: [msg('c0', 0), msg('c0', 1, { text: '★　★　★' }), msg('c0', 2, { kind: 'dialogue', speakerId: 'p1', text: '……' }), msg('c0', 3, { text: '***' })],
+    }
+    const times = [1000 * MIN, 1200 * MIN]
+    const items = buildTimeline([chapter(0, 4)], (id) => lists[id] ?? [], times, 'n', 42)
+    expect(items.map((i) => i.type)).toEqual(['divider', 'message', 'gap', 'join', 'message', 'gap'])
+    const gaps = items.flatMap((i) => (i.type === 'gap' ? [i] : []))
+    expect(gaps.map((g) => g.message.text)).toEqual(['★　★　★', '***'])
+    expect(gaps[0]!.time).toBeGreaterThan(times[0]!)
+    expect(gaps[1]!.time).toBeGreaterThan(gaps[0]!.time)
+    expect(gaps[1]!.time).toBeLessThan(times[1]!)
+    // 同样的种子每次一样；换种子时间不一样
+    expect(buildTimeline([chapter(0, 4)], (id) => lists[id] ?? [], times, 'n', 42)).toEqual(items)
+    const other = buildTimeline([chapter(0, 4)], (id) => lists[id] ?? [], times, 'n', 43)
+    expect(other.flatMap((i) => (i.type === 'gap' ? [i.time] : []))).not.toEqual(gaps.map((g) => g.time))
+  })
 })
 
 describe('unreadBelow', () => {
@@ -106,6 +125,15 @@ describe('unreadBelow', () => {
     const rest: TimelineItem[] = [msg('ca', 0), mine('ca', 0), msg('cb', 0), msg('cb', 1)].map((message) => ({ type: 'message', message }))
     const [first, , , last] = rest.map((i) => (i.type === 'message' ? i.message : null))
     expect(unreadBelow(rest, first!.id)).toEqual({ count: 2, lastId: last!.id })
+  })
+
+  it('换场景的行不算新消息，但读到它时也能算', () => {
+    const scene = msg('cg', 1, { text: '★★★' })
+    const list = [msg('cg', 0), scene, msg('cg', 2)]
+    const withGap: TimelineItem[] = list.map((message) => (message === scene ? { type: 'gap', message, time: 0 } : { type: 'message', message }))
+    expect(unreadBelow(withGap, list[0]!.id)).toEqual({ count: 1, lastId: list[2]!.id })
+    expect(unreadBelow(withGap, scene.id)).toEqual({ count: 1, lastId: list[2]!.id })
+    expect(unreadBelow(withGap, null)).toEqual({ count: 2, lastId: list[2]!.id })
   })
 
   it('还没读过就从第一章开头算；没有消息是 0', () => {
