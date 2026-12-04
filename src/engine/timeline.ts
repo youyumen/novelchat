@@ -88,7 +88,7 @@ export function unreadBelow(items: TimelineItem[], readMessageId: number | null)
 /**
  * 读到哪里（设计文档第 5 节）：用原文小块编号记，AI 重新处理后也能找回。
  * 你发的消息没有小块，用它前面最近一条有小块的消息；前面没有就记 0（这一章开头）。
- * chapterMessages：这一章的消息，按 seq、sub 排好
+ * chapterMessages：这一章的消息，按 seq、sub 排好；消息不在里面就返回 0，调用的人要保证它在
  */
 export function positionOf(message: MessageRow, chapterMessages: MessageRow[]): ReadPosition {
   for (let i = chapterMessages.findIndex((m) => m.id === message.id); i >= 0; i--) {

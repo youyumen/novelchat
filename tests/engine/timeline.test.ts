@@ -59,6 +59,12 @@ describe('readyCount、fullySent', () => {
     expect(fullySent(chapter(1, 1), list)).toBe(false)
     expect(fullySent(chapter(1, 2, { status: 'pending' }), list)).toBe(false)
   })
+
+  it('你发的消息也算在已发出的条数里', () => {
+    const list = [msg('c1', 0), mine('c1', 0)]
+    expect(fullySent(chapter(1, 2), list)).toBe(true)
+    expect(fullySent(chapter(1, 1), list)).toBe(false)
+  })
 })
 
 describe('visibleChapters', () => {
@@ -94,6 +100,12 @@ describe('unreadBelow', () => {
   it('读到这一章最后一条时，算下一章；后面没有了就是 0', () => {
     expect(unreadBelow(items, a[3]!.id)).toEqual({ count: 2, lastId: b[1]!.id })
     expect(unreadBelow(items, b[1]!.id)).toEqual({ count: 0, lastId: null })
+  })
+
+  it('这一章后面只剩你自己发的消息，也算下一章', () => {
+    const rest: TimelineItem[] = [msg('ca', 0), mine('ca', 0), msg('cb', 0), msg('cb', 1)].map((message) => ({ type: 'message', message }))
+    const [first, , , last] = rest.map((i) => (i.type === 'message' ? i.message : null))
+    expect(unreadBelow(rest, first!.id)).toEqual({ count: 2, lastId: last!.id })
   })
 
   it('还没读过就从第一章开头算；没有消息是 0', () => {

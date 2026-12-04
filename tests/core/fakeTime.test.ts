@@ -39,4 +39,9 @@ describe('formatChatTime', () => {
     expect(formatChatTime(at(2026, 11, 27, 8, 0), now)).toBe('11月27日 08:00')
     expect(formatChatTime(at(2025, 11, 3, 21, 30), now)).toBe('2025年11月3日 21:30')
   })
+
+  it('跨年：12 月 31 日在 1 月 1 日是"昨天"；12 月 28 日在 1 月 3 日写星期几', () => {
+    expect(formatChatTime(at(2026, 12, 31, 23, 59), at(2027, 1, 1, 0, 1))).toBe('昨天 23:59')
+    expect(formatChatTime(at(2026, 12, 28, 8, 0), at(2027, 1, 3, 10, 0))).toBe('星期一 08:00')
+  })
 })
