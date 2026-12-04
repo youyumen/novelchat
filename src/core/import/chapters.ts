@@ -8,7 +8,8 @@ export const MAX_HEADING_CHARS = 30
 export const MAX_TOC_CHARS = 500
 
 const NUM = '0-9０-９零〇一二三四五六七八九十百千万两'
-const HEADING = new RegExp(`^(?:正文\\s*)?(?:第\\s*[${NUM}]+\\s*[章节回卷集部篇话]|序章|楔子|引子|尾声|番外|外传|后记)`)
+/** 括号里（第 1 组）是去掉"正文"以后的那部分，headingLabel 用 */
+const HEADING = new RegExp(`^(?:正文\\s*)?(第\\s*[${NUM}]+\\s*[章节回卷集部篇话]|序章|楔子|引子|尾声|番外|外传|后记)`)
 
 /** 去掉每行首尾的空白（trim 也会去掉全角空格），丢掉空行 */
 export function cleanLines(text: string): string[] {
@@ -20,6 +21,11 @@ export function cleanLines(text: string): string[] {
 
 export function isHeading(line: string): boolean {
   return line.length <= MAX_HEADING_CHARS && HEADING.test(line)
+}
+
+/** 标题里"第一话""第3章""序章"这部分（去掉"正文"和空白）；不是这种标题（开头、第 N 段）就是整个标题 */
+export function headingLabel(title: string): string {
+  return HEADING.exec(title)?.[1]?.replace(/\s/g, '') ?? title
 }
 
 interface Draft {
