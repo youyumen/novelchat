@@ -18,6 +18,11 @@ const GROUPS = [
   ],
   [{ title: '设置', icon: 'settings', color: 'var(--wx-blue)' }],
 ]
+
+function open(title: string): void {
+  if (title === '服务') void router.push('/service')
+  if (title === '设置') void router.push('/settings')
+}
 </script>
 
 <template>
@@ -33,7 +38,7 @@ const GROUPS = [
       <Icon class="arrow" name="chevron-right" :size="16" />
     </div>
     <CellGroup v-for="(g, i) in GROUPS" :key="i">
-      <Cell v-for="r in g" :key="r.title" :title="r.title" arrow @click="r.title === '设置' && router.push('/settings')">
+      <Cell v-for="r in g" :key="r.title" :title="r.title" arrow @click="open(r.title)">
         <template #icon>
           <span :style="{ color: r.color, display: 'flex' }"><Icon :name="r.icon" :size="24" /></span>
         </template>

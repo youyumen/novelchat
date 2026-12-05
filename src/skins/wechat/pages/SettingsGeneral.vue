@@ -8,7 +8,7 @@ import Dialog from '../components/Dialog.vue'
 import NavBar from '../components/NavBar.vue'
 import Toast from '../components/Toast.vue'
 
-/** 设置 → 通用 → 更多：AI 接口（地址、Key、模型、测试连接、连不上的原因） */
+/** 设置 → 通用 → 更多：AI 接口的地址、模型（Key 在 钱包 → 银行卡，计划 7）、测试连接、连不上的原因、累计用量 */
 const settings = useSettingsStore()
 const form = ref<AiSettings>({ ...settings.ai })
 const busy = ref(false)
@@ -64,12 +64,8 @@ async function test(): Promise<void> {
           <input v-model="form.baseUrl" class="input" type="url" placeholder="https://api.deepseek.com" autocomplete="off" spellcheck="false" />
         </label>
         <label class="row">
-          <span class="label">Key</span>
-          <input v-model="form.apiKey" class="input" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false" />
-        </label>
-        <label class="row">
           <span class="label">模型</span>
-          <input v-model="form.model" class="input" type="text" placeholder="deepseek-chat" autocomplete="off" spellcheck="false" />
+          <input v-model="form.model" class="input" type="text" placeholder="deepseek-flash" autocomplete="off" spellcheck="false" />
         </label>
       </CellGroup>
       <CellGroup class="gap">

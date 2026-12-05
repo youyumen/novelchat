@@ -1,6 +1,10 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import About from './skins/wechat/pages/About.vue'
+import AddBankCard from './skins/wechat/pages/AddBankCard.vue'
 import AppUpdate from './skins/wechat/pages/AppUpdate.vue'
+import BankCards from './skins/wechat/pages/BankCards.vue'
+import Bill from './skins/wechat/pages/Bill.vue'
+import CardAdded from './skins/wechat/pages/CardAdded.vue'
 import ChapterList from './skins/wechat/pages/ChapterList.vue'
 import Chat from './skins/wechat/pages/Chat.vue'
 import ChatFiles from './skins/wechat/pages/ChatFiles.vue'
@@ -11,9 +15,12 @@ import Discover from './skins/wechat/pages/Discover.vue'
 import Me from './skins/wechat/pages/Me.vue'
 import RenameGroup from './skins/wechat/pages/RenameGroup.vue'
 import SearchHistory from './skins/wechat/pages/SearchHistory.vue'
+import Service from './skins/wechat/pages/Service.vue'
 import Settings from './skins/wechat/pages/Settings.vue'
 import SettingsGeneral from './skins/wechat/pages/SettingsGeneral.vue'
 import TabLayout from './skins/wechat/pages/TabLayout.vue'
+import Wallet from './skins/wechat/pages/Wallet.vue'
+import WalletBalance from './skins/wechat/pages/WalletBalance.vue'
 
 export const router = createRouter({
   history: createWebHashHistory(),
@@ -41,5 +48,14 @@ export const router = createRouter({
     // 设置 → 关于微信 → 版本更新（计划 6）
     { path: '/settings/about', component: About },
     { path: '/settings/about/update', component: AppUpdate },
+    // 我 → 服务 → 钱包：零钱是 AI 余额，银行卡里填 Key，账单是 AI 用量（计划 7）
+    { path: '/service', component: Service },
+    { path: '/wallet', component: Wallet },
+    { path: '/wallet/balance', component: WalletBalance },
+    { path: '/wallet/cards', component: BankCards },
+    { path: '/wallet/cards/add', component: AddBankCard },
+    // 添加成功：换掉添加页（返回直接回银行卡）
+    { path: '/wallet/cards/added', component: CardAdded },
+    { path: '/wallet/bill', component: Bill },
   ],
 })
