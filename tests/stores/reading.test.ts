@@ -42,3 +42,28 @@ describe('reading store', () => {
     expect(store.timeline.value).toBe(before)
   })
 })
+
+describe('reading store：文件、章节、跳章', () => {
+  it('文件信息和章节列表跟着 reader；跳章以后记下要滚到的章节，取一次就清掉', async () => {
+    const { db, bookId, chapters, reader, settle, wait } = await setup(THREE)
+    const scope = effectScope()
+    const store = scope.run(() => makeReading(reader))!
+    expect(store.file.value).toBeNull()
+    expect(store.chapters.value).toEqual([])
+
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。'])
+    await store.open(bookId)
+    await wait(1000)
+    expect(store.file.value).toEqual({ name: '书.txt', size: expect.any(Number), importedAt: expect.any(Number) })
+    expect(store.chapters.value.map((c) => c.inGroup)).toEqual([true, false, false])
+
+    const target = chapters[2]!.id
+    await store.jumpTo(target)
+    await settle()
+    expect(store.chapters.value.map((c) => c.inGroup)).toEqual([true, false, true])
+    expect(store.timeline.value.some((i) => i.type === 'divider' && i.chapterId === target)).toBe(true)
+    expect(store.takeScrollTarget()).toBe(target)
+    expect(store.takeScrollTarget()).toBeNull()
+    scope.stop()
+  })
+})

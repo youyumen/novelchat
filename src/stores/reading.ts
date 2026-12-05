@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { getCurrentScope, onScopeDispose, shallowRef } from 'vue'
 import type { CharacterRow } from '../db/schema'
 import { reader as appReader } from '../engine/app'
-import type { Reader } from '../engine/reader'
+import type { ChapterEntry, Reader } from '../engine/reader'
 import { unreadBelow, type TimelineItem } from '../engine/timeline'
 
 /**
@@ -19,6 +19,12 @@ export function makeReading(reader: Reader) {
   const positionId = shallowRef<number | null>(null)
   /** 右下角"N条新消息" */
   const unread = shallowRef<{ count: number; lastId: number | null }>({ count: 0, lastId: null })
+  /** 章节列表（查找聊天记录 → 文件 → 打开 txt） */
+  const chapters = shallowRef<ChapterEntry[]>([])
+  /** 这本书的 txt：文件名、大小、导入时间 */
+  const file = shallowRef<{ name: string; size: number; importedAt: number } | null>(null)
+  /** 跳章以后，群聊页要把这一章的分隔条滚到顶上 */
+  let scrollTarget: string | null = null
 
   const pull = () => {
     bookId.value = reader.bookId
@@ -27,6 +33,8 @@ export function makeReading(reader: Reader) {
     members.value = reader.members()
     positionId.value = reader.positionMessageId()
     unread.value = unreadBelow(timeline.value, positionId.value)
+    chapters.value = reader.chapterList()
+    file.value = reader.file
   }
   const stop = reader.onChange(pull)
   if (getCurrentScope()) onScopeDispose(stop)
@@ -39,6 +47,8 @@ export function makeReading(reader: Reader) {
     members,
     positionId,
     unread,
+    chapters,
+    file,
     /** 人物，按 id 找（名字、头像） */
     character: (id: string) => reader.character(id),
     open: (id: string) => reader.open(id),
@@ -46,6 +56,17 @@ export function makeReading(reader: Reader) {
     retry: (messageId: number) => reader.retry(messageId),
     savePosition: (messageId: number) => reader.savePosition(messageId),
     markSeen: (characterIds: (string | null)[]) => reader.markSeen(characterIds),
+    /** 章节列表里点一章（设计文档 6.7）；做完以后群聊页滚到这一章 */
+    async jumpTo(chapterId: string): Promise<void> {
+      await reader.jumpTo(chapterId)
+      scrollTarget = chapterId
+    },
+    /** 群聊页取一次要滚到的章节（取了就清掉）；没有是 null */
+    takeScrollTarget(): string | null {
+      const target = scrollTarget
+      scrollTarget = null
+      return target
+    },
   }
 }
 

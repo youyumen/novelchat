@@ -3,14 +3,14 @@ import { getCurrentScope, onScopeDispose, shallowRef } from 'vue'
 import { pickGroupName } from '../core/import/prepare'
 import type { NovelDb } from '../db/schema'
 import { db as appDb, reader as appReader } from '../engine/app'
-import { importBook, type ImportOptions, type PickedFile } from '../engine/books'
+import { deleteBook, importBook, type ImportOptions, type PickedFile } from '../engine/books'
 import { bookSummaries, type BookSummary } from '../engine/library'
 import type { Reader } from '../engine/reader'
 import { prepareInWorker } from '../platform/prepareWorker'
 
 export interface LibraryDeps {
   db: NovelDb
-  reader: Pick<Reader, 'open' | 'onChange'>
+  reader: Pick<Reader, 'open' | 'close' | 'onChange' | 'bookId'>
   /** 解码、切章节（App 里用 Worker 版本） */
   prepare?: ImportOptions['prepare']
   random?: () => number
@@ -69,7 +69,14 @@ export function makeLibrary(deps: LibraryDeps) {
     return id
   }
 
-  return { books, pending, refresh, startImport, cancelImport, finishImport }
+  /** 退出群聊：删掉这本书的所有数据；正开着就先关上（不再发、不再预处理）。还在跑的 AI 回来时章节没了，什么都不存 */
+  async function remove(bookId: string): Promise<void> {
+    if (deps.reader.bookId === bookId) await deps.reader.close()
+    await deleteBook(deps.db, bookId)
+    await refresh()
+  }
+
+  return { books, pending, refresh, startImport, cancelImport, finishImport, remove }
 }
 
 export const useLibraryStore = defineStore('library', () => makeLibrary({ db: appDb, reader: appReader, prepare: prepareInWorker }))

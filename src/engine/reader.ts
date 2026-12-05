@@ -79,6 +79,12 @@ export class Reader {
     return this.book?.groupName ?? null
   }
 
+  /** 打开着的书的 txt（查找聊天记录 → 文件）；没有是 null */
+  get file(): { name: string; size: number; importedAt: number } | null {
+    const book = this.book
+    return book ? { name: book.fileName, size: book.fileSize, importedAt: book.importedAt } : null
+  }
+
   /** 消息速度（所有书共用） */
   get speed(): SendSpeed {
     return this.speedNow
