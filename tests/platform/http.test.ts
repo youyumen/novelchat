@@ -16,6 +16,15 @@ describe('fetchTransport', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://x.test/a', expect.objectContaining({ method: 'POST', headers: init.headers, body: '{}' }))
   })
 
+  it('GET（查余额）：不带正文', async () => {
+    const fetchMock = vi.fn(async (_url: string, _opts: RequestInit) => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await fetchTransport('https://x.test/b', { method: 'GET', headers: { Authorization: 'Bearer k' }, timeoutMs: 1000 })
+    const opts = fetchMock.mock.calls[0]![1]
+    expect(opts.method).toBe('GET')
+    expect(opts.body).toBeUndefined()
+  })
+
   it('超时算 timeout', async () => {
     vi.stubGlobal('fetch', (_url: string, opts: RequestInit) =>
       new Promise((_resolve, reject) => {
@@ -53,6 +62,14 @@ describe('makeNativeTransport（安卓上用 CapacitorHttp 发 AI 请求）', ()
         readTimeout: 1000,
       }),
     )
+  })
+
+  it('GET（查余额）：method 是 GET，不传 data', async () => {
+    const request = vi.fn<NativeRequest>(async () => ({ status: 200, data: '{}' }))
+    await makeNativeTransport(request)('https://api.example.com/user/balance', { method: 'GET', headers: { Authorization: 'Bearer x' }, timeoutMs: 1000 })
+    const options = request.mock.calls[0]![0]
+    expect(options.method).toBe('GET')
+    expect('data' in options).toBe(false)
   })
 
   it('回来的不是文字（插件自己解析成了对象）也转成文字', async () => {

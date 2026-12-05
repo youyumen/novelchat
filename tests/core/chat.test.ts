@@ -23,15 +23,20 @@ describe('chatUrl', () => {
 
 describe('callChat', () => {
   it('按 OpenAI 格式发请求，拿到回复和用量', async () => {
-    const sent: { url: string; headers: Record<string, string>; body: string; timeoutMs: number }[] = []
+    const sent: ({ url: string } & Parameters<Transport>[1])[] = []
     const transport: Transport = async (url, init) => {
       sent.push({ url, ...init })
       return { status: 200, text: completion('好的') }
     }
-    expect(await callChat(ai, [{ role: 'user', content: '你好' }], transport)).toEqual({ ok: true, content: '好的', tokens: 42 })
+    expect(await callChat(ai, [{ role: 'user', content: '你好' }], transport)).toEqual({
+      ok: true,
+      content: '好的',
+      tokens: 42,
+      usage: { hit: 0, miss: 0, output: 0, total: 42 },
+    })
     expect(sent[0]!.url).toBe('https://api.deepseek.com/chat/completions')
     expect(sent[0]!.headers.Authorization).toBe('Bearer sk-test')
-    expect(JSON.parse(sent[0]!.body)).toEqual({
+    expect(JSON.parse(sent[0]!.body!)).toEqual({
       model: 'deepseek-chat',
       messages: [{ role: 'user', content: '你好' }],
       temperature: 0.2,
@@ -98,7 +103,31 @@ describe('readChatResponse', () => {
 
   it('没有用量就记 0', () => {
     const text = JSON.stringify({ choices: [{ message: { content: '好' } }] })
-    expect(readChatResponse({ status: 200, text })).toEqual({ ok: true, content: '好', tokens: 0 })
+    expect(readChatResponse({ status: 200, text })).toEqual({ ok: true, content: '好', tokens: 0, usage: { hit: 0, miss: 0, output: 0, total: 0 } })
+  })
+
+  it('读出 DeepSeek 的用量（缓存命中、没命中、输出分开）和实际用的模型', () => {
+    const text = JSON.stringify({
+      model: 'deepseek-flash',
+      choices: [{ message: { content: '好' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_cache_hit_tokens: 64, prompt_cache_miss_tokens: 36 },
+    })
+    expect(readChatResponse({ status: 200, text })).toEqual({
+      ok: true,
+      content: '好',
+      tokens: 120,
+      usage: { hit: 64, miss: 36, output: 20, total: 120 },
+      model: 'deepseek-flash',
+    })
+  })
+
+  it('别家接口（OpenAI 格式）：命中缓存的从 prompt_tokens_details 里取，其余算没命中', () => {
+    const text = JSON.stringify({
+      choices: [{ message: { content: '好' } }],
+      usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60, prompt_tokens_details: { cached_tokens: 20 } },
+    })
+    const r = readChatResponse({ status: 200, text })
+    expect(r.ok && r.usage).toEqual({ hit: 20, miss: 30, output: 10, total: 60 })
   })
 })
 

@@ -5,8 +5,11 @@ export interface AiSettings {
   model: string
 }
 
-/** 默认填好 DeepSeek 的地址和模型，只需要填 Key（需求 AI-01） */
-export const DEFAULT_AI: AiSettings = { baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-chat' }
+/**
+ * 默认填好 DeepSeek 的地址和模型，只需要填 Key（需求 AI-01）。
+ * 2026-12 起 DeepSeek 的模型列表里是 deepseek-flash；旧名字 deepseek-chat 还能用，存着旧名字的不改。
+ */
+export const DEFAULT_AI: AiSettings = { baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-flash' }
 
 export interface ChatMessage {
   role: 'system' | 'user'
@@ -35,17 +38,28 @@ export interface AiError {
   message?: string
 }
 
-export type ChatResult = { ok: true; content: string; tokens: number } | { ok: false; error: AiError }
+/** 一次请求用了多少 token：缓存命中的输入、没命中的输入、输出、总数（计划 7 记账用） */
+export interface TokenUsage {
+  hit: number
+  miss: number
+  output: number
+  total: number
+}
+
+/** tokens = usage.total；usage、model 是计划 7 加的（测试里的假回复可以不带） */
+export type ChatResult =
+  | { ok: true; content: string; tokens: number; usage?: TokenUsage; model?: string }
+  | { ok: false; error: AiError }
 
 export interface HttpResponse {
   status: number
   text: string
 }
 
-/** 发一个 POST 请求；连不上或超时就抛 TransportError（实现在 src/platform/http.ts） */
+/** 发一个请求（不写 method 就是 POST；GET 不带正文）；连不上或超时就抛 TransportError（实现在 src/platform/http.ts） */
 export type Transport = (
   url: string,
-  init: { headers: Record<string, string>; body: string; timeoutMs: number },
+  init: { method?: 'GET' | 'POST'; headers: Record<string, string>; body?: string; timeoutMs: number },
 ) => Promise<HttpResponse>
 
 export class TransportError extends Error {
@@ -115,17 +129,33 @@ export function readChatResponse(res: HttpResponse): ChatResult {
   } catch {
     return fail('badResponse', res.text.slice(0, 200))
   }
-  const body = data as { choices?: { message?: { content?: unknown }; finish_reason?: unknown }[]; usage?: { total_tokens?: unknown } } | null
+  const body = data as { model?: unknown; choices?: { message?: { content?: unknown }; finish_reason?: unknown }[]; usage?: unknown } | null
   const choice = body?.choices?.[0]
   const content = choice?.message?.content
   if (typeof content !== 'string') return fail('badResponse', res.text.slice(0, 200))
   if (choice?.finish_reason === 'length') return fail('truncated')
-  const tokens = body?.usage?.total_tokens
-  return { ok: true, content, tokens: typeof tokens === 'number' ? tokens : 0 }
+  const usage = readUsage(body?.usage)
+  const result: ChatResult = { ok: true, content, tokens: usage.total, usage }
+  if (typeof body?.model === 'string') result.model = body.model
+  return result
+}
+
+/**
+ * 读回复里的 usage。DeepSeek 直接给 prompt_cache_hit_tokens / prompt_cache_miss_tokens；
+ * OpenAI 格式的接口给 prompt_tokens_details.cached_tokens，剩下的输入算没命中。没有就记 0。
+ */
+function readUsage(raw: unknown): TokenUsage {
+  const u = (raw ?? {}) as Record<string, unknown>
+  const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+  const details = (u.prompt_tokens_details ?? {}) as Record<string, unknown>
+  const hit = num(u.prompt_cache_hit_tokens) ?? num(details.cached_tokens) ?? 0
+  const miss = num(u.prompt_cache_miss_tokens) ?? Math.max(0, (num(u.prompt_tokens) ?? 0) - hit)
+  const output = num(u.completion_tokens) ?? 0
+  return { hit, miss, output, total: num(u.total_tokens) ?? 0 }
 }
 
 /** 对方给的错误说明：优先取 JSON 里的 error.message */
-function errorText(text: string): string {
+export function errorText(text: string): string {
   try {
     const message = (JSON.parse(text) as { error?: { message?: unknown } } | null)?.error?.message
     if (typeof message === 'string') return message
