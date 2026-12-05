@@ -7,6 +7,11 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
 }
 
+// 版本号只写在 package.json：versionName 就是它，versionCode = 大×10000 + 中×100 + 小（和 src/core/update.ts 的 versionCode 一样）
+def appVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../package.json')).version
+def (vMajor, vMinor, vPatch) = appVersion.tokenize('.').collect { it as int }
+if (vMinor >= 100 || vPatch >= 100) throw new GradleException("中、小版本号不能到 100：" + appVersion)
+
 android {
     namespace = "com.youyumen.workbench"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -14,8 +19,8 @@ android {
         applicationId "com.youyumen.workbench"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode vMajor * 10000 + vMinor * 100 + vPatch
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
