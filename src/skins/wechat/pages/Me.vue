@@ -21,7 +21,7 @@ const GROUPS = [
 </script>
 
 <template>
-  <div class="me">
+  <div class="me status-white">
     <div class="profile">
       <Avatar :src="MY_AVATAR" :size="64" :radius="8" />
       <div class="info">

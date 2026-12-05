@@ -42,7 +42,14 @@ body {
   max-width: 480px;
   margin: 0 auto;
   height: 100dvh;
+  box-sizing: border-box;
+  /* 安卓上页面铺到状态栏底下：顶上留出状态栏的高度，露出 #app 的底色（浏览器里是 0） */
+  padding-top: env(safe-area-inset-top);
   position: relative;
   overflow: hidden;
   background: var(--wx-page-bg);
+}
+/* 页面顶上是白的（我、按类别看的聊天记录），状态栏后面也是白的，和真微信一样 */
+#app:has(.status-white) {
+  background: var(--wx-cell-bg);
 }

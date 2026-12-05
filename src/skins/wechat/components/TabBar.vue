@@ -33,6 +33,7 @@ const router = useRouter()
   flex: none;
   display: flex;
   height: 56px;
+  padding-bottom: env(safe-area-inset-bottom); /* 安卓手势条 */
   background: var(--wx-bar-bg);
   border-top: 0.5px solid var(--wx-line);
 }

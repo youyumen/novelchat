@@ -39,6 +39,7 @@ useBackClose(() => emit('close'))
 }
 .sheet {
   overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom); /* 安卓手势条 */
   border-radius: 12px 12px 0 0;
   background: var(--wx-cell-bg);
 }

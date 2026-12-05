@@ -48,9 +48,9 @@ function onKey(e: KeyboardEvent): void {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 56px;
+  min-height: calc(56px + env(safe-area-inset-bottom));
   box-sizing: border-box;
-  padding: 8px 10px;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); /* 安卓手势条 */
   border-top: 0.5px solid var(--wx-line);
   background: var(--wx-bar-bg);
   color: var(--wx-text);

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 和网页里的 --wx-page-bg 一样：状态栏后面、启动画面的底色 -->
+    <color name="wx_page_bg">#EDEDED</color>
+</resources>

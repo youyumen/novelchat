@@ -13,7 +13,7 @@ const TABS = ['全部', '图片与视频', '文件', '链接', '音乐与音频'
 </script>
 
 <template>
-  <div class="page">
+  <div class="page status-white">
     <SearchHeader white />
     <div class="tabs">
       <span v-for="t in TABS" :key="t" class="tab" :class="{ on: t === '文件' }">{{ t }}</span>

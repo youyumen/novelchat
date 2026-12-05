@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面图标："四宫格"，像个普通的办公工具（需求 PLAT-04）。自适应图标 108dp，图案在中间的安全区里 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M39,36h9a3,3 0,0 1,3 3v9a3,3 0,0 1,-3 3h-9a3,3 0,0 1,-3 -3v-9a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M60,36h9a3,3 0,0 1,3 3v9a3,3 0,0 1,-3 3h-9a3,3 0,0 1,-3 -3v-9a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M39,57h9a3,3 0,0 1,3 3v9a3,3 0,0 1,-3 3h-9a3,3 0,0 1,-3 -3v-9a3,3 0,0 1,3 -3z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.6" android:pathData="M60,57h9a3,3 0,0 1,3 3v9a3,3 0,0 1,-3 3h-9a3,3 0,0 1,-3 -3v-9a3,3 0,0 1,3 -3z" />
+</vector>
