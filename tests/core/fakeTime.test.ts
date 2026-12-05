@@ -29,31 +29,37 @@ describe('formatChatTime', () => {
   const now = at(2026, 12, 4, 10, 0) // 星期五
 
   it('今天只写时间，昨天写"昨天"', () => {
-    expect(formatChatTime(at(2026, 12, 4, 9, 5), now)).toBe('09:05')
-    expect(formatChatTime(at(2026, 12, 3, 21, 30), now)).toBe('昨天 21:30')
+    expect(formatChatTime(at(2026, 12, 4, 9, 5), now)).toBe('上午09:05')
+    expect(formatChatTime(at(2026, 12, 3, 21, 30), now)).toBe('昨天 下午09:30')
   })
 
   it('一周内写星期几，再早写日期；不是今年的写上年份', () => {
-    expect(formatChatTime(at(2026, 12, 1, 21, 30), now)).toBe('星期二 21:30')
-    expect(formatChatTime(at(2026, 11, 28, 8, 0), now)).toBe('星期六 08:00')
-    expect(formatChatTime(at(2026, 11, 27, 8, 0), now)).toBe('11月27日 08:00')
-    expect(formatChatTime(at(2025, 11, 3, 21, 30), now)).toBe('2025年11月3日 21:30')
+    expect(formatChatTime(at(2026, 12, 1, 21, 30), now)).toBe('星期二 下午09:30')
+    expect(formatChatTime(at(2026, 11, 28, 8, 0), now)).toBe('星期六 上午08:00')
+    expect(formatChatTime(at(2026, 11, 27, 8, 0), now)).toBe('11月27日 上午08:00')
+    expect(formatChatTime(at(2025, 11, 3, 21, 30), now)).toBe('2025年11月3日 下午09:30')
   })
 
   it('跨年：12 月 31 日在 1 月 1 日是"昨天"；12 月 28 日在 1 月 3 日写星期几', () => {
-    expect(formatChatTime(at(2026, 12, 31, 23, 59), at(2027, 1, 1, 0, 1))).toBe('昨天 23:59')
-    expect(formatChatTime(at(2026, 12, 28, 8, 0), at(2027, 1, 3, 10, 0))).toBe('星期一 08:00')
+    expect(formatChatTime(at(2026, 12, 31, 23, 59), at(2027, 1, 1, 0, 1))).toBe('昨天 下午11:59')
+    expect(formatChatTime(at(2026, 12, 28, 8, 0), at(2027, 1, 3, 10, 0))).toBe('星期一 上午08:00')
   })
 })
 
 describe('formatListTime', () => {
   const now = at(2026, 12, 4, 21, 30) // 星期五
 
-  it('今天写钟点；昨天、一周内只写"昨天""星期几"；今年写月日；更早带年份', () => {
-    expect(formatListTime(at(2026, 12, 4, 8, 5), now)).toBe('08:05')
+  it('今天写钟点；昨天、一周内只写"昨天""周几"；今年写月日；更早带年份', () => {
+    expect(formatListTime(at(2026, 12, 4, 8, 5), now)).toBe('上午8:05')
     expect(formatListTime(at(2026, 12, 3, 23, 59), now)).toBe('昨天')
-    expect(formatListTime(at(2026, 12, 1, 9, 0), now)).toBe('星期二')
+    expect(formatListTime(at(2026, 12, 1, 9, 0), now)).toBe('周二')
     expect(formatListTime(at(2026, 11, 27, 9, 0), now)).toBe('11月27日')
     expect(formatListTime(at(2025, 11, 3, 9, 0), now)).toBe('2025年11月3日')
+  })
+
+  it('12 小时制：中午 12 点是"下午12"，半夜 0 点是"上午12"', () => {
+    expect(formatListTime(at(2026, 12, 4, 12, 30), now)).toBe('下午12:30')
+    expect(formatListTime(at(2026, 12, 4, 0, 5), now)).toBe('上午12:05')
+    expect(formatChatTime(at(2026, 12, 4, 13, 5), now)).toBe('下午01:05')
   })
 })
