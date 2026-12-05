@@ -1,5 +1,5 @@
 import { DEFAULT_AI, type AiSettings } from '../core/ai/chat'
-import type { NovelDb, SendSpeed, SettingsRow } from './schema'
+import type { BalanceInfo, NovelDb, SendSpeed, SettingsRow, UsageRow } from './schema'
 
 export const DEFAULT_SETTINGS: SettingsRow = { id: 'app', ai: DEFAULT_AI, sendSpeed: 'normal', usageTokens: 0 }
 
@@ -27,5 +27,22 @@ export async function addUsage(db: NovelDb, tokens: number): Promise<void> {
   await db.transaction('rw', db.settings, async () => {
     const s = await getSettings(db)
     await db.settings.put({ ...s, usageTokens: s.usageTokens + tokens })
+  })
+}
+
+/** 记一次 AI 请求的用量（计划 7）：账单加一行，同时累加总用量；0 不记 */
+export async function recordUsage(db: NovelDb, row: Omit<UsageRow, 'id'>): Promise<void> {
+  if (row.total <= 0) return
+  await db.transaction('rw', db.settings, db.usage, async () => {
+    const s = await getSettings(db)
+    await db.settings.put({ ...s, usageTokens: s.usageTokens + row.total })
+    await db.usage.add(row as UsageRow)
+  })
+}
+
+/** 存查到的余额（计划 7） */
+export async function saveBalance(db: NovelDb, balance: BalanceInfo): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    await db.settings.put({ ...(await getSettings(db)), balance: { ...balance } })
   })
 }

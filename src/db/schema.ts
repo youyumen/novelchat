@@ -88,6 +88,16 @@ export interface MessageRow {
 
 export type { SendSpeed }
 
+/** 上次查到的 AI 余额（计划 7，钱包里的"零钱"） */
+export interface BalanceInfo {
+  /** 对方给的文字，比如 "49.74" */
+  amount: string
+  /** CNY 或 USD */
+  currency: string
+  /** 什么时候查到的 */
+  at: number
+}
+
 export interface SettingsRow {
   /** 只有这一行 */
   id: 'app'
@@ -95,6 +105,27 @@ export interface SettingsRow {
   sendSpeed: SendSpeed
   /** 一共用了多少 token */
   usageTokens: number
+  /** 没查到过就没有 */
+  balance?: BalanceInfo
+}
+
+/** 每次 AI 请求一行（计划 7，钱包 → 账单）；退出群聊不删 */
+export interface UsageRow {
+  /** 自动编号 */
+  id: number
+  at: number
+  bookId: string
+  chapterId: string
+  /** 当时的群名（书删了也照样显示） */
+  groupName: string
+  /** 回复里说的模型，没有就是设置里的 */
+  model: string
+  /** 缓存命中的输入 */
+  hit: number
+  /** 没命中的输入 */
+  miss: number
+  output: number
+  total: number
 }
 
 /** 本机数据库（IndexedDB） */
@@ -104,6 +135,7 @@ export class NovelDb extends Dexie {
   declare characters: EntityTable<CharacterRow, 'id'>
   declare messages: EntityTable<MessageRow, 'id'>
   declare settings: EntityTable<SettingsRow, 'id'>
+  declare usage: EntityTable<UsageRow, 'id'>
 
   constructor(name = 'novelchat') {
     super(name)
@@ -114,6 +146,8 @@ export class NovelDb extends Dexie {
       messages: '++id, bookId, [chapterId+seq+sub]',
       settings: 'id',
     })
+    // 计划 7：加用量表，别的表不变（Dexie 自动升级，旧数据都在）
+    this.version(2).stores({ usage: '++id, at' })
   }
 }
 

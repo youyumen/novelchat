@@ -5,7 +5,7 @@ import { interpretReply } from '../core/ai/interpret'
 import { buildUserPrompt, SYSTEM_PROMPT } from '../core/ai/prompt'
 import { splitUnits } from '../core/parse/units'
 import { newId, type NovelDb } from '../db/schema'
-import { addUsage, getSettings } from '../db/settings'
+import { getSettings, recordUsage } from '../db/settings'
 import { commitBatch, loadCharacters } from './commit'
 
 /** 一批的结果不合格时一共问 AI 几次（需求 AI-05：重试一次） */
@@ -47,6 +47,18 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
   if (lengthOf(output) > MAX_AI_BATCH_CHARS) return fallback()
 
   const { ai } = await getSettings(db)
+  /** 记账（计划 7）：群名取现在的，书已经删了就空着 */
+  const record = async (reply: Extract<ChatResult, { ok: true }>): Promise<void> => {
+    const book = await db.books.get(chapter.bookId)
+    await recordUsage(db, {
+      at: Date.now(),
+      bookId: chapter.bookId,
+      chapterId,
+      groupName: book?.groupName ?? '',
+      model: reply.model ?? ai.model,
+      ...(reply.usage ?? { hit: 0, miss: 0, output: 0, total: reply.tokens }),
+    })
+  }
   for (let attempt = 0; attempt < CONTENT_ATTEMPTS; attempt++) {
     const characters = await loadCharacters(db, chapter.bookId)
     const reply = await chat(ai, [
@@ -58,11 +70,11 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
       if (reply.error.kind !== 'rejected') return { type: 'stopped', error: reply.error }
       // 被拒：小请求也被拒说明是设置不对（比如模型名写错），停下；小请求能通说明是这段内容被拒，算不合格
       const probe = await chat(ai, PROBE_MESSAGES)
-      if (probe.ok) await addUsage(db, probe.tokens)
+      if (probe.ok) await record(probe)
       else if (probe.error.kind !== 'truncated') return { type: 'stopped', error: probe.error }
       continue
     }
-    await addUsage(db, reply.tokens)
+    await record(reply)
     // 用存之前重新读出来的人物表：别的批可能刚加了同一个新人物
     const accepted = await serialize(async () => {
       // 等回复的时候章节可能被删了（解散了群聊），或者这一批已经存好了：不用再存

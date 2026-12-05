@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PROBE_MESSAGES, type ChatMessage, type ChatResult } from '../../src/core/ai/chat'
 import { SYSTEM_PROMPT } from '../../src/core/ai/prompt'
-import { chaptersOf, messagesOf } from '../../src/db/queries'
+import { chaptersOf, listUsage, messagesOf } from '../../src/db/queries'
 import { getSettings } from '../../src/db/settings'
 import { deleteBook, importBook } from '../../src/engine/books'
 import { commitBatch } from '../../src/engine/commit'
@@ -36,6 +36,35 @@ describe('runBatch', () => {
     ])
     expect((await getSettings(db)).usageTokens).toBe(30)
     expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: false })
+  })
+
+  it('每次 AI 回复记一行账：群名、章节、实际用的模型、用量（计划 7）', async () => {
+    const reply = (m: ChatMessage[]): ChatResult => ({
+      ok: true,
+      content: plainReply(m, '林晚'),
+      tokens: 120,
+      usage: { hit: 64, miss: 36, output: 20, total: 120 },
+      model: 'deepseek-flash-0101',
+    })
+    const { db, chapterId, deps } = await setup(SHORT, reply)
+    await runBatch(deps, chapterId, 0)
+    const [r, ...rest] = await listUsage(db)
+    expect(rest).toEqual([])
+    expect(r).toMatchObject({ chapterId, groupName: '群', model: 'deepseek-flash-0101', hit: 64, miss: 36, output: 20, total: 120 })
+    expect(r!.bookId).toBe((await db.chapters.get(chapterId))!.bookId)
+  })
+
+  it('回复里没有用量明细和模型：总数照记，模型用设置里的', async () => {
+    const { db, chapterId, deps } = await setup(SHORT, (m) => okReply(plainReply(m), 30))
+    await runBatch(deps, chapterId, 0)
+    expect(await listUsage(db)).toMatchObject([{ model: 'deepseek-flash', hit: 0, miss: 0, output: 0, total: 30 }])
+  })
+
+  it('退出群聊（删书）以后账单还在', async () => {
+    const { db, chapterId, deps } = await setup(SHORT, (m) => okReply(plainReply(m), 30))
+    await runBatch(deps, chapterId, 0)
+    await deleteBook(db, (await db.chapters.get(chapterId))!.bookId)
+    expect(await listUsage(db)).toMatchObject([{ groupName: '群', total: 30 }])
   })
 
   it('第一次不合格，再问一次', async () => {
