@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bubbleText } from '../../src/core/read/display'
+import { bubbleText, formatFileSize, formatMonthLabel } from '../../src/core/read/display'
 
 describe('bubbleText', () => {
   it('旁白、对白、你的消息照原样', () => {
@@ -21,5 +21,24 @@ describe('bubbleText', () => {
   it('对白后面带动作写成"对白（动作）"', () => {
     expect(bubbleText({ kind: 'dialogue', text: '天黑了。', action: '看了看表。' })).toBe('天黑了。（看了看表）')
     expect(bubbleText({ kind: 'dialogue', text: '走吧', action: '' })).toBe('走吧')
+  })
+})
+
+describe('formatFileSize', () => {
+  it('照微信文件列表写：B、KB、MB，一位小数，末尾的 .0 去掉', () => {
+    expect(formatFileSize(512)).toBe('512B')
+    expect(formatFileSize(1024)).toBe('1KB')
+    expect(formatFileSize(293_376)).toBe('286.5KB')
+    expect(formatFileSize(1024 * 1024)).toBe('1MB')
+    expect(formatFileSize(1_258_291)).toBe('1.2MB')
+  })
+})
+
+describe('formatMonthLabel', () => {
+  const now = new Date(2026, 11, 5, 9, 0).getTime()
+  it('同年同月是"这个月"，否则写年月', () => {
+    expect(formatMonthLabel(new Date(2026, 11, 1, 8, 0).getTime(), now)).toBe('这个月')
+    expect(formatMonthLabel(new Date(2026, 10, 30, 8, 0).getTime(), now)).toBe('2026年11月')
+    expect(formatMonthLabel(new Date(2025, 11, 5, 8, 0).getTime(), now)).toBe('2025年12月')
   })
 })

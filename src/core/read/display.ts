@@ -16,3 +16,19 @@ export function bubbleText(m: { kind: string; text: string; action?: string }): 
   if (m.kind === 'dialogue' && m.action) return `${m.text}（${trimStop(unwrapParens(m.action))}）`
   return m.text
 }
+
+/** 文件大小，照微信文件列表写："512B""286.5KB""1.2MB"（一位小数，末尾的 .0 去掉） */
+export function formatFileSize(bytes: number): string {
+  const one = (n: number) => String(Math.round(n * 10) / 10)
+  if (bytes < 1024) return `${bytes}B`
+  if (bytes < 1024 * 1024) return `${one(bytes / 1024)}KB`
+  return `${one(bytes / 1024 / 1024)}MB`
+}
+
+/** 文件列表按月分组的组名：同年同月"这个月"，否则"2026年11月" */
+export function formatMonthLabel(time: number, now: number): string {
+  const d = new Date(time)
+  const today = new Date(now)
+  if (d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth()) return '这个月'
+  return `${d.getFullYear()}年${d.getMonth() + 1}月`
+}
