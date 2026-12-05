@@ -1,10 +1,187 @@
 <script setup lang="ts">
+import { useVirtualizer } from '@tanstack/vue-virtual'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { formatChatTime } from '../../../core/read/fakeTime'
+import type { TimelineItem } from '../../../engine/timeline'
+import { useReadingStore } from '../../../stores/reading'
+import Icon from '../components/Icon.vue'
+import InputBar from '../components/InputBar.vue'
+import MessageRow from '../components/MessageRow.vue'
 import NavBar from '../components/NavBar.vue'
+import NewMessages from '../components/NewMessages.vue'
+import TipLine from '../components/TipLine.vue'
+
+/**
+ * 群聊（设计文档第 7 节、计划 4 设计第 4 节）：长列表只渲染屏幕上的；新消息加在下面，屏幕不动；
+ * 滚动停下、或者聊天记录变了 300 毫秒后，记下屏幕上最后一条完整显示的消息，看到的人物算进群。
+ */
+const reading = useReadingStore()
+const route = useRoute()
+const router = useRouter()
+const bookId = computed(() => String(route.params.bookId ?? ''))
+const ready = computed(() => reading.bookId === bookId.value)
+const items = computed<TimelineItem[]>(() => (ready.value ? reading.timeline : []))
+const title = computed(() => `${reading.groupName}(${reading.members.length + 1})`)
+const now = ref(Date.now())
+
+const scrollEl = ref<HTMLElement | null>(null)
+const keyOf = (item: TimelineItem | undefined): string => {
+  if (!item) return ''
+  if (item.type === 'divider') return `d${item.chapterId}`
+  if (item.type === 'join') return `j${item.characterId}`
+  return `${item.type === 'gap' ? 'g' : 'm'}${item.message.id}`
+}
+const virtualizer = useVirtualizer(
+  computed(() => ({
+    count: items.value.length,
+    getScrollElement: () => scrollEl.value,
+    estimateSize: () => 64,
+    overscan: 10,
+    paddingStart: 8,
+    paddingEnd: 8,
+    getItemKey: (i: number) => keyOf(items.value[i]),
+  })),
+)
+const rows = computed(() =>
+  virtualizer.value.getVirtualItems().flatMap((row) => {
+    const item = items.value[row.index]
+    return item ? [{ row, item }] : []
+  }),
+)
+const measure = (el: unknown) => {
+  if (el instanceof Element) virtualizer.value.measureElement(el)
+}
+
+/** 包含这条消息的那一项（消息或者换场景的时间） */
+const indexOfMessage = (id: number | null): number =>
+  id === null ? -1 : items.value.findIndex((i) => (i.type === 'message' || i.type === 'gap') && i.message.id === id)
+
+/** 滚到第 index 项贴着屏幕底部；高度量好以后再滚两次，保证准 */
+function scrollToEnd(index: number): void {
+  if (index < 0) return
+  const go = () => virtualizer.value.scrollToIndex(index, { align: 'end' })
+  go()
+  requestAnimationFrame(() => {
+    go()
+    requestAnimationFrame(go)
+  })
+}
+
+/** 这本书的聊天记录已经滚到上次读到的地方了 */
+const initialized = ref(false)
+
+// 打开群
+watch(
+  bookId,
+  async (id) => {
+    if (!id) return
+    initialized.value = false
+    await reading.open(id)
+    if (reading.bookId !== id) void router.replace('/chats') // 没有这本书
+  },
+  { immediate: true },
+)
+
+// 第一次拿到这本书的聊天记录：滚到上次读到的地方（没读过就停在最上面）
+watch(
+  [ready, () => items.value.length],
+  async () => {
+    if (!ready.value || initialized.value || items.value.length === 0) return
+    initialized.value = true
+    await nextTick()
+    const at = indexOfMessage(reading.positionId)
+    if (at >= 0) scrollToEnd(at)
+    else if (scrollEl.value) scrollEl.value.scrollTop = 0
+    scheduleCheck()
+  },
+  { immediate: true },
+)
+
+// 阅读位置和看到的人物
+let checkTimer: ReturnType<typeof setTimeout> | undefined
+function scheduleCheck(): void {
+  clearTimeout(checkTimer)
+  checkTimer = setTimeout(checkScreen, 300)
+}
+function checkScreen(): void {
+  const el = scrollEl.value
+  if (!el || !initialized.value || !ready.value) return
+  const top = el.scrollTop
+  const bottom = top + el.clientHeight
+  let last: { index: number; id: number } | null = null
+  const seen = new Set<string>()
+  for (const row of virtualizer.value.getVirtualItems()) {
+    const item = items.value[row.index]
+    if (!item || item.type !== 'message') continue
+    if (row.end > top && row.start < bottom && item.message.kind !== 'mine' && item.message.speakerId) seen.add(item.message.speakerId)
+    if (row.end <= bottom + 1 && (!last || row.index > last.index)) last = { index: row.index, id: item.message.id }
+  }
+  if (last) void reading.savePosition(last.id)
+  if (seen.size > 0) void reading.markSeen([...seen])
+}
+watch(() => reading.timeline, () => {
+  now.value = Date.now()
+  scheduleCheck()
+})
+onUnmounted(() => clearTimeout(checkTimer))
+
+// 点分隔条：临时显示章节名
+const titleShown = ref<string | null>(null)
+let titleTimer: ReturnType<typeof setTimeout> | undefined
+function showTitle(chapterId: string): void {
+  titleShown.value = chapterId
+  clearTimeout(titleTimer)
+  titleTimer = setTimeout(() => (titleShown.value = null), 3000)
+}
+onUnmounted(() => clearTimeout(titleTimer))
+
+function jumpToUnread(): void {
+  scrollToEnd(indexOfMessage(reading.unread.lastId))
+}
+
+async function send(text: string): Promise<void> {
+  await reading.send(text)
+  await nextTick()
+  scrollToEnd(items.value.length - 1)
+}
 </script>
 
 <template>
   <div class="page">
-    <NavBar />
+    <NavBar :title="ready ? title : ''" back>
+      <template #right>
+        <button type="button"><Icon name="more" :size="24" /></button>
+      </template>
+    </NavBar>
+    <div class="body">
+      <div ref="scrollEl" class="scroll" @scroll.passive="scheduleCheck">
+        <div class="inner" :style="{ height: `${virtualizer.getTotalSize()}px` }">
+          <div
+            v-for="{ row, item } in rows"
+            :key="String(row.key)"
+            :ref="measure"
+            :data-index="row.index"
+            class="item"
+            :style="{ transform: `translateY(${row.start}px)` }"
+          >
+            <TipLine v-if="item.type === 'divider'" @click="showTitle(item.chapterId)">
+              {{ titleShown === item.chapterId ? item.title : formatChatTime(item.time, now) }}
+            </TipLine>
+            <TipLine v-else-if="item.type === 'join'">你邀请"{{ reading.character(item.characterId)?.name ?? '' }}"加入了群聊</TipLine>
+            <TipLine v-else-if="item.type === 'gap'">{{ formatChatTime(item.time, now) }}</TipLine>
+            <MessageRow
+              v-else
+              :message="item.message"
+              :speaker="item.message.speakerId ? reading.character(item.message.speakerId) : undefined"
+              @retry="reading.retry(item.message.id)"
+            />
+          </div>
+        </div>
+      </div>
+      <NewMessages v-if="ready && reading.unread.count > 0" :count="reading.unread.count" @click="jumpToUnread" />
+    </div>
+    <InputBar @send="send" />
   </div>
 </template>
 
@@ -13,5 +190,25 @@ import NavBar from '../components/NavBar.vue'
   height: 100%;
   display: flex;
   flex-direction: column;
+}
+.body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.scroll {
+  height: 100%;
+  overflow-y: auto;
+  overflow-anchor: none;
+}
+.inner {
+  position: relative;
+  width: 100%;
+}
+.item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
 }
 </style>

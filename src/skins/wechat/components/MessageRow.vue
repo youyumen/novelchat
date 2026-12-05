@@ -1,0 +1,118 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { bubbleText } from '../../../core/read/display'
+import type { CharacterRow, MessageRow } from '../../../db/schema'
+import { characterAvatar, MY_AVATAR, SOMEONE_AVATAR } from '../avatar'
+import Icon from './Icon.vue'
+
+/** 群聊里的一条消息：左边是人物（头像、名字、气泡），右边是你（气泡、头像，可能带转圈或红色感叹号） */
+const props = defineProps<{ message: MessageRow; speaker?: CharacterRow }>()
+defineEmits<{ retry: [] }>()
+
+const mine = computed(() => props.message.kind === 'mine')
+const text = computed(() => bubbleText(props.message))
+const name = computed(() => props.speaker?.name ?? '某人')
+const avatar = computed(() => (props.speaker ? characterAvatar(props.speaker) : SOMEONE_AVATAR))
+</script>
+
+<template>
+  <div v-if="mine" class="msg mine">
+    <div class="state">
+      <Icon v-if="message.sendState === 'sending'" class="spin" name="spinner" :size="16" />
+      <button v-else-if="message.sendState === 'failed'" class="failed" type="button" @click="$emit('retry')">!</button>
+    </div>
+    <div class="bubble">{{ text }}</div>
+    <img class="av" :src="MY_AVATAR" alt="" />
+  </div>
+  <div v-else class="msg">
+    <img class="av" :src="avatar" alt="" />
+    <div class="col">
+      <div class="who">{{ name }}</div>
+      <div class="bubble">{{ text }}</div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.mine {
+  justify-content: flex-end;
+}
+.av {
+  flex: none;
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.col {
+  min-width: 0;
+}
+.who {
+  margin: -2px 0 4px 2px;
+  font-size: 12px;
+  color: var(--wx-name);
+}
+.bubble {
+  position: relative;
+  box-sizing: border-box;
+  max-width: calc(min(100vw, 480px) - 132px);
+  padding: 9px 12px;
+  border-radius: 4px;
+  background: var(--wx-bubble-other);
+  font-size: 17px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.bubble::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+.mine .bubble {
+  background: var(--wx-bubble-mine);
+}
+.mine .bubble::before {
+  left: auto;
+  right: -4px;
+}
+.state {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  color: var(--wx-text-3);
+}
+.failed {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wx-red);
+  color: var(--wx-on-green);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+</style>
