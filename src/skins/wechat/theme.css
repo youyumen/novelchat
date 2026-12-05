@@ -1,0 +1,45 @@
+:root {
+  --wx-page-bg: #ededed; /* 页面、标题栏 */
+  --wx-cell-bg: #ffffff; /* 列表行 */
+  --wx-bar-bg: #f7f7f7; /* 底部标签栏、输入栏 */
+  --wx-green: #07c160;
+  --wx-bubble-mine: #95ec69;
+  --wx-bubble-other: #ffffff;
+  --wx-text: rgba(0, 0, 0, 0.9);
+  --wx-text-2: rgba(0, 0, 0, 0.5); /* 次要文字 */
+  --wx-text-3: rgba(0, 0, 0, 0.3); /* 灰字：时间、最后一条消息、提示 */
+  --wx-name: rgba(0, 0, 0, 0.4); /* 群聊里气泡上面的名字 */
+  --wx-line: rgba(0, 0, 0, 0.1); /* 分隔线 */
+  --wx-red: #fa5151;
+  --wx-link: #576b95;
+  --wx-menu-bg: #4c4c4c; /* ⊕ 弹出菜单 */
+  --wx-menu-text: #ffffff;
+  --wx-menu-line: rgba(255, 255, 255, 0.1);
+  --wx-mask: rgba(0, 0, 0, 0.5); /* 对话框后面的遮罩 */
+  --wx-toast-bg: rgba(17, 17, 17, 0.7);
+  --wx-on-green: #ffffff;
+  --wx-avatar-bg: #dddee0; /* 群头像九宫格的底 */
+  /* 通讯录、发现里彩色图标的颜色 */
+  --wx-orange: #fa9d3b;
+  --wx-blue: #2782d7;
+  --wx-yellow: #ffc300;
+  --wx-purple: #8e5fd1;
+  --wx-font: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--wx-page-bg);
+  font-family: var(--wx-font);
+  color: var(--wx-text);
+  -webkit-tap-highlight-color: transparent;
+}
+#app {
+  max-width: 480px;
+  margin: 0 auto;
+  height: 100dvh;
+  position: relative;
+  overflow: hidden;
+  background: var(--wx-page-bg);
+}
