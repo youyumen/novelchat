@@ -19,6 +19,9 @@
   --wx-toast-bg: rgba(17, 17, 17, 0.7);
   --wx-on-green: #ffffff;
   --wx-avatar-bg: #dddee0; /* 群头像九宫格的底 */
+  --wx-switch-off: #e5e5e5; /* 关着的开关 */
+  --wx-shadow: rgba(0, 0, 0, 0.15); /* 开关圆点的影子 */
+  --wx-file-txt: #5d8de0; /* 文件列表里 txt 的图标 */
   /* 通讯录、发现里彩色图标的颜色 */
   --wx-orange: #fa9d3b;
   --wx-blue: #2782d7;

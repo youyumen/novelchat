@@ -226,6 +226,14 @@ const ICONS: Record<string, Def> = {
     sw: 1.5,
     body: '<circle cx="12" cy="12" r="3"/><path d="M12 3l1.800 2.200 2.800-.6 1 2.700 2.700 1-.6 2.800L21 12l-2.200 1.800.6 2.800-2.700 1-1 2.700-2.800-.6L12 21l-1.800-2.200-2.800.6-1-2.700-2.700-1 .6-2.800L3 12l2.200-1.800-.6-2.800 2.700-1 1-2.700 2.800.6z"/>',
   },
+  // 聊天信息、文件
+  plus: { vb: 24, mode: 'stroke', sw: 1.3, body: '<path d="M12 5v14M5 12h14"/>' },
+  minus: { vb: 24, mode: 'stroke', sw: 1.3, body: '<path d="M5 12h14"/>' },
+  'file-txt': {
+    vb: 24,
+    mode: 'fill',
+    body: '<path style="fill:var(--wx-file-txt)" d="M5.5 1.5h9l5 5v16h-14z"/><path style="fill:var(--wx-cell-bg);opacity:.45" d="M14.5 1.5v5h5z"/><path style="stroke:var(--wx-cell-bg)" stroke-width="1.2" stroke-linecap="round" d="M8.5 11h7M8.5 14h7M8.5 17h4.5"/>',
+  },
 }
 
 const props = withDefaults(defineProps<{ name: string; size?: number }>(), { size: 24 })

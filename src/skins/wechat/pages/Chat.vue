@@ -57,10 +57,10 @@ const measure = (el: unknown) => {
 const indexOfMessage = (id: number | null): number =>
   id === null ? -1 : items.value.findIndex((i) => (i.type === 'message' || i.type === 'gap') && i.message.id === id)
 
-/** 滚到第 index 项贴着屏幕底部；高度量好以后再滚两次，保证准 */
-function scrollToEnd(index: number): void {
+/** 滚到第 index 项贴着屏幕底部（end）或者顶上（start）；高度量好以后再滚两次，保证准 */
+function scrollToEnd(index: number, align: 'start' | 'end' = 'end'): void {
   if (index < 0) return
-  const go = () => virtualizer.value.scrollToIndex(index, { align: 'end' })
+  const go = () => virtualizer.value.scrollToIndex(index, { align })
   go()
   requestAnimationFrame(() => {
     go()
@@ -83,15 +83,19 @@ watch(
   { immediate: true },
 )
 
-// 第一次拿到这本书的聊天记录：滚到上次读到的地方（没读过就停在最上面）
+// 第一次拿到这本书的聊天记录：刚在章节列表里跳过章，就让那一章的分隔条贴着顶上；
+// 不然滚到上次读到的地方（没读过就停在最上面）
 watch(
   [ready, () => items.value.length],
   async () => {
     if (!ready.value || initialized.value || items.value.length === 0) return
     initialized.value = true
     await nextTick()
+    const target = reading.takeScrollTarget()
+    const divider = target === null ? -1 : items.value.findIndex((i) => i.type === 'divider' && i.chapterId === target)
     const at = indexOfMessage(reading.positionId)
-    if (at >= 0) scrollToEnd(at)
+    if (divider >= 0) scrollToEnd(divider, 'start')
+    else if (at >= 0) scrollToEnd(at)
     else if (scrollEl.value) scrollEl.value.scrollTop = 0
     scheduleCheck()
   },
@@ -151,7 +155,7 @@ async function send(text: string): Promise<void> {
   <div class="page">
     <NavBar :title="ready ? title : ''" back>
       <template #right>
-        <button type="button"><Icon name="more" :size="24" /></button>
+        <button type="button" @click="router.push(`/chat/${bookId}/info`)"><Icon name="more" :size="24" /></button>
       </template>
     </NavBar>
     <div class="body">

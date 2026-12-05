@@ -1,21 +1,16 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+import { goBack } from '../goBack'
 import Icon from './Icon.vue'
 
 defineProps<{ title?: string; back?: boolean }>()
 const router = useRouter()
-
-/** 有上一页就退回去，没有（刷新过）就回聊天列表 */
-function goBack(): void {
-  if (history.state?.back) router.back()
-  else void router.replace('/chats')
-}
 </script>
 
 <template>
   <header class="nav">
     <div class="left">
-      <button v-if="back" class="btn" type="button" @click="goBack"><Icon name="back" :size="24" /></button>
+      <button v-if="back" class="btn" type="button" @click="goBack(router)"><Icon name="back" :size="24" /></button>
       <slot name="left" />
     </div>
     <div class="title">{{ title }}</div>
