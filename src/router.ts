@@ -1,4 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import About from './skins/wechat/pages/About.vue'
+import AppUpdate from './skins/wechat/pages/AppUpdate.vue'
 import ChapterList from './skins/wechat/pages/ChapterList.vue'
 import Chat from './skins/wechat/pages/Chat.vue'
 import ChatFiles from './skins/wechat/pages/ChatFiles.vue'
@@ -36,5 +38,8 @@ export const router = createRouter({
     { path: '/rename', component: RenameGroup },
     { path: '/settings', component: Settings },
     { path: '/settings/general', component: SettingsGeneral },
+    // 设置 → 关于微信 → 版本更新（计划 6）
+    { path: '/settings/about', component: About },
+    { path: '/settings/about/update', component: AppUpdate },
   ],
 })

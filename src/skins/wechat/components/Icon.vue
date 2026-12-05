@@ -226,6 +226,17 @@ const ICONS: Record<string, Def> = {
     sw: 1.5,
     body: '<circle cx="12" cy="12" r="3"/><path d="M12 3l1.800 2.200 2.800-.6 1 2.700 2.700 1-.6 2.800L21 12l-2.200 1.800.6 2.800-2.700 1-1 2.700-2.800-.6L12 21l-1.800-2.200-2.800.6-1-2.700-2.700-1 .6-2.800L3 12l2.200-1.800-.6-2.800 2.700-1 1-2.700 2.800.6z"/>',
   },
+  // 关于微信：自己画的简单图标（绿色圆角方块，两个白色对话气泡）
+  'wechat-logo': {
+    vb: 48,
+    mode: 'fill',
+    body:
+      '<rect width="48" height="48" rx="11" ' + GREEN + '/>' +
+      '<g style="fill:var(--wx-on-green)"><ellipse cx="19" cy="20.5" rx="11.5" ry="9.5"/><path d="M11.5 26.5l-1.5 5 5.5-3z"/></g>' +
+      '<g style="fill:var(--wx-on-green);stroke:var(--wx-green)" stroke-width="1.6"><ellipse cx="30.5" cy="29.5" rx="9.5" ry="8"/></g>' +
+      '<path style="fill:var(--wx-on-green)" d="M37 34.5l1.5 4.5-5-2.6z"/>' +
+      '<g ' + GREEN + '><circle cx="15" cy="18.5" r="1.5"/><circle cx="23" cy="18.5" r="1.5"/><circle cx="27.3" cy="27.6" r="1.2"/><circle cx="33.7" cy="27.6" r="1.2"/></g>',
+  },
   // 聊天信息、文件
   plus: { vb: 24, mode: 'stroke', sw: 1.3, body: '<path d="M12 5v14M5 12h14"/>' },
   minus: { vb: 24, mode: 'stroke', sw: 1.3, body: '<path d="M5 12h14"/>' },
