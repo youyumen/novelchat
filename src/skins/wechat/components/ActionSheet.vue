@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useBackClose } from '../back'
+
 /** 从底部弹出的菜单（微信的样子）：上面可选一段灰字说明，一行行按钮，隔开一点是"取消"。点遮罩也是取消 */
 defineProps<{ tip?: string; items: { text: string; danger?: boolean }[] }>()
 const emit = defineEmits<{ pick: [index: number]; close: [] }>()
+useBackClose(() => emit('close'))
 </script>
 
 <template>

@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useBackClose } from '../back'
+
 /** 微信样子的提示框：一段话和一个按钮 */
 withDefaults(defineProps<{ message: string; button?: string }>(), { button: '确定' })
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [] }>()
+useBackClose(() => emit('close')) // 按返回和点按钮一样
 </script>
 
 <template>

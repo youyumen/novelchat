@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useBackClose } from '../back'
 import Icon from './Icon.vue'
 
 /** 标题栏 ⊕ 弹出的深色菜单（照微信列出每一项，只有"发起群聊"能用） */
-defineProps<{ open: boolean }>()
+const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: []; pick: [] }>()
+useBackClose(() => emit('close'), () => props.open)
 
 const ITEMS = [
   { title: '发起群聊', icon: 'group-chat' },

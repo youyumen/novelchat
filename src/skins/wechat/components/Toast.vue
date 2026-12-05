@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { useBackBlock } from '../back'
 import Icon from './Icon.vue'
 
 /**
  * 屏幕中间的深色小框：loading 是转圈加"正在加载..."，挡住点击；
  * success / fail 是对勾、叹号加一句话（由用的地方负责 2 秒后收起）。
  */
-defineProps<{ icon: 'loading' | 'success' | 'fail'; text?: string }>()
+const props = defineProps<{ icon: 'loading' | 'success' | 'fail'; text?: string }>()
+useBackBlock(() => props.icon === 'loading') // 正在加载时按返回不动
 </script>
 
 <template>

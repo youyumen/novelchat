@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ImportError } from '../../../core/import/decode'
 import { useLibraryStore } from '../../../stores/library'
 import { groupAvatarSrcs } from '../avatar'
+import { useBackClose } from '../back'
 import Dialog from '../components/Dialog.vue'
 import GroupAvatar from '../components/GroupAvatar.vue'
 import Icon from '../components/Icon.vue'
@@ -32,6 +33,7 @@ function cancel(): void {
   library.cancelImport()
   void router.replace('/chats')
 }
+useBackClose(cancel) // 安卓返回键和点 × 一样：取消这次导入
 
 async function finish(): Promise<void> {
   if (!canFinish.value) return
