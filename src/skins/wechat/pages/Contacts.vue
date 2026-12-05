@@ -16,6 +16,7 @@ const ROWS = [
 <template>
   <NavBar title="通讯录">
     <template #right>
+      <button type="button"><Icon name="search" :size="24" /></button>
       <button type="button"><Icon name="add-friend" :size="24" /></button>
     </template>
   </NavBar>

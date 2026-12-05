@@ -13,7 +13,7 @@ const GROUPS = [
   [
     { title: '收藏', icon: 'favorites', color: 'var(--wx-orange)' },
     { title: '朋友圈', icon: 'album', color: 'var(--wx-blue)' },
-    { title: '卡包', icon: 'card', color: 'var(--wx-blue)' },
+    { title: '订单与卡包', icon: 'card', color: 'var(--wx-blue)' },
     { title: '表情', icon: 'sticker', color: 'var(--wx-yellow)' },
   ],
   [{ title: '设置', icon: 'settings', color: 'var(--wx-blue)' }],
