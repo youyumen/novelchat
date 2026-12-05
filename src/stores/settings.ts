@@ -5,7 +5,7 @@ import type { NovelDb } from '../db/schema'
 import { getSettings, saveAiSettings } from '../db/settings'
 import { db as appDb, processor as appProcessor } from '../engine/app'
 import type { Processor } from '../engine/processor'
-import { fetchTransport } from '../platform/http'
+import { transport } from '../platform/http'
 
 export interface SettingsDeps {
   db: NovelDb
@@ -21,7 +21,7 @@ export const cleanAi = (ai: AiSettings): AiSettings => ({
   model: ai.model.trim() || DEFAULT_AI.model,
 })
 
-/** AI 接口设置（设置 → 通用）和连不上 AI 的原因 */
+/** AI 接口设置（Key 在 钱包 → 银行卡，地址和模型在 设置 → 通用 → 更多）和连不上 AI 的原因 */
 export function makeSettings(deps: SettingsDeps) {
   const ai = shallowRef<AiSettings>({ ...DEFAULT_AI })
   const usageTokens = shallowRef(0)
@@ -56,5 +56,5 @@ export function makeSettings(deps: SettingsDeps) {
 }
 
 export const useSettingsStore = defineStore('settings', () =>
-  makeSettings({ db: appDb, processor: appProcessor, test: (ai) => testConnection(ai, fetchTransport) }),
+  makeSettings({ db: appDb, processor: appProcessor, test: (ai) => testConnection(ai, transport) }),
 )
