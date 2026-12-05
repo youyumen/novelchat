@@ -1,6 +1,6 @@
 import { callChat } from '../core/ai/chat'
 import { NovelDb } from '../db/schema'
-import { fetchTransport } from '../platform/http'
+import { transport } from '../platform/http'
 import { realClock } from './clock'
 import { Processor } from './processor'
 import { Reader } from './reader'
@@ -11,7 +11,7 @@ export const db = new NovelDb()
 /** App 里唯一的预处理队列 */
 export const processor = new Processor({
   db,
-  chat: (ai, messages) => callChat(ai, messages, fetchTransport),
+  chat: (ai, messages) => callChat(ai, messages, transport),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 })
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TransportError } from '../../src/core/ai/chat'
-import { fetchTransport } from '../../src/platform/http'
+import { fetchTransport, makeNativeTransport, type NativeRequest } from '../../src/platform/http'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -32,5 +32,52 @@ describe('fetchTransport', () => {
     const e = await fetchTransport('https://x.test/a', init).catch((x: unknown) => x)
     expect(e).toBeInstanceOf(TransportError)
     expect((e as TransportError).kind).toBe('network')
+  })
+})
+
+describe('makeNativeTransport（安卓上用 CapacitorHttp 发 AI 请求）', () => {
+  const native = { headers: { Authorization: 'Bearer x' }, body: '{"a":1}', timeoutMs: 1000 }
+
+  it('把地址、头、正文交给 request，按文字要回来；状态和文字原样返回（4xx 也是）', async () => {
+    const request = vi.fn<NativeRequest>(async () => ({ status: 401, data: '{"error":"bad key"}' }))
+    const res = await makeNativeTransport(request)('https://api.example.com/chat', native)
+    expect(res).toEqual({ status: 401, text: '{"error":"bad key"}' })
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://api.example.com/chat',
+        method: 'POST',
+        headers: native.headers,
+        data: native.body,
+        responseType: 'text',
+        connectTimeout: 1000,
+        readTimeout: 1000,
+      }),
+    )
+  })
+
+  it('回来的不是文字（插件自己解析成了对象）也转成文字', async () => {
+    const transport = makeNativeTransport(async () => ({ status: 200, data: { ok: true } }))
+    expect(await transport('u', native)).toEqual({ status: 200, text: '{"ok":true}' })
+  })
+
+  it('request 出错 → 网络错误', async () => {
+    const transport = makeNativeTransport(async () => {
+      throw new Error('UnknownHostException')
+    })
+    const e = await transport('u', native).catch((x: unknown) => x)
+    expect(e).toBeInstanceOf(TransportError)
+    expect((e as TransportError).kind).toBe('network')
+  })
+
+  it('超过 timeoutMs 还没回来 → 超时，就算 request 一直不回来', async () => {
+    vi.useFakeTimers()
+    try {
+      const transport = makeNativeTransport(() => new Promise(() => {}))
+      const result = transport('u', native).catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(await result).toMatchObject({ kind: 'timeout' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
