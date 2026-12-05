@@ -53,6 +53,8 @@ export function makeReading(reader: Reader) {
     character: (id: string) => reader.character(id),
     open: (id: string) => reader.open(id),
     send: (text: string) => reader.send(text),
+    /** 改群名（计划 8）：只改打开着的这本书 */
+    rename: (id: string, name: string) => reader.rename(id, name),
     retry: (messageId: number) => reader.retry(messageId),
     savePosition: (messageId: number) => reader.savePosition(messageId),
     markSeen: (characterIds: (string | null)[]) => reader.markSeen(characterIds),
