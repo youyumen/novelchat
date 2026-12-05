@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import Icon from './Icon.vue'
 
-defineProps<{ title: string; value?: string; arrow?: boolean; center?: boolean }>()
+/** strong：新版设置页的样子（字加粗、行矮一点） */
+defineProps<{ title: string; value?: string; arrow?: boolean; center?: boolean; strong?: boolean }>()
 defineEmits<{ click: [] }>()
 </script>
 
 <template>
-  <div class="cell" :class="{ center }" @click="$emit('click')">
+  <div class="cell" :class="{ center, strong }" @click="$emit('click')">
     <div v-if="$slots.icon" class="icon"><slot name="icon" /></div>
     <div class="body">
       <span class="title">{{ title }}</span>
@@ -60,5 +61,14 @@ defineEmits<{ click: [] }>()
 }
 .center .title {
   text-align: center;
+}
+.strong {
+  height: 52px;
+}
+.strong .title {
+  font-weight: 600;
+}
+.strong .value {
+  font-size: 15px;
 }
 </style>
