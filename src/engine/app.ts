@@ -1,6 +1,7 @@
 import { callChat } from '../core/ai/chat'
 import { NovelDb } from '../db/schema'
 import { transport } from '../platform/http'
+import { onForegroundChange } from '../platform/lifecycle'
 import { realClock } from './clock'
 import { Processor } from './processor'
 import { Reader } from './reader'
@@ -26,9 +27,7 @@ export const reader = new Reader({ db, queue: processor, clock: realClock })
  */
 export async function startEngine(): Promise<void> {
   window.addEventListener('online', () => processor.resume())
-  const onVisibility = () => reader.setForeground(document.visibilityState === 'visible')
-  document.addEventListener('visibilitychange', onVisibility)
-  onVisibility()
+  onForegroundChange((foreground) => reader.setForeground(foreground))
   try {
     await reader.openLatest()
   } catch (e) {
