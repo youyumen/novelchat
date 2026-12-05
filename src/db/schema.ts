@@ -62,7 +62,8 @@ export interface CharacterRow {
   seen: boolean
 }
 
-export type MessageKind = 'narration' | 'dialogue' | 'action' | 'mine' | 'pat'
+/** mine：你发的消息；rename：你改群名的灰字（text 是新名字，计划 8） */
+export type MessageKind = 'narration' | 'dialogue' | 'action' | 'mine' | 'pat' | 'rename'
 
 export interface MessageRow {
   /** 自动编号 */
@@ -107,6 +108,8 @@ export interface SettingsRow {
   usageTokens: number
   /** 没查到过就没有 */
   balance?: BalanceInfo
+  /** 微信团队说明的时间（计划 8）：第一次打开聊天列表时写，以后不变 */
+  introAt?: number
 }
 
 /** 每次 AI 请求一行（计划 7，钱包 → 账单）；退出群聊不删 */
@@ -128,6 +131,27 @@ export interface UsageRow {
   total: number
 }
 
+/** 你加的假朋友（计划 8） */
+export interface FriendRow {
+  id: string
+  name: string
+  /** "wxid_" 加 14 位随机小写字母和数字 */
+  wxid: string
+  /** 风景头像的编号（和人物的 colorIndex 同一套） */
+  avatar: number
+  addedAt: number
+}
+
+/** 私聊里你发的一条消息（计划 8）；对方从不发消息 */
+export interface DmRow {
+  /** 自动编号 */
+  id: number
+  /** 朋友的 id，或者微信团队的固定 id 'team' */
+  chatId: string
+  at: number
+  text: string
+}
+
 /** 本机数据库（IndexedDB） */
 export class NovelDb extends Dexie {
   declare books: EntityTable<BookRow, 'id'>
@@ -136,6 +160,8 @@ export class NovelDb extends Dexie {
   declare messages: EntityTable<MessageRow, 'id'>
   declare settings: EntityTable<SettingsRow, 'id'>
   declare usage: EntityTable<UsageRow, 'id'>
+  declare friends: EntityTable<FriendRow, 'id'>
+  declare dms: EntityTable<DmRow, 'id'>
 
   constructor(name = 'novelchat') {
     super(name)
@@ -148,6 +174,8 @@ export class NovelDb extends Dexie {
     })
     // 计划 7：加用量表，别的表不变（Dexie 自动升级，旧数据都在）
     this.version(2).stores({ usage: '++id, at' })
+    // 计划 8：加朋友表和私聊表，别的表不变
+    this.version(3).stores({ friends: 'id, addedAt', dms: '++id, [chatId+at]' })
   }
 }
 

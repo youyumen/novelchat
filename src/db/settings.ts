@@ -46,3 +46,13 @@ export async function saveBalance(db: NovelDb, balance: BalanceInfo): Promise<vo
     await db.settings.put({ ...(await getSettings(db)), balance: { ...balance } })
   })
 }
+
+/** 微信团队说明的时间（计划 8）：存过就用存着的，没有就存 now。返回存着的时间 */
+export async function ensureIntroAt(db: NovelDb, now: number): Promise<number> {
+  return db.transaction('rw', db.settings, async () => {
+    const s = await getSettings(db)
+    if (s.introAt !== undefined) return s.introAt
+    await db.settings.put({ ...s, introAt: now })
+    return now
+  })
+}
