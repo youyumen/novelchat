@@ -12,6 +12,7 @@ import {
   charsOf,
   findPosition,
   fullySent,
+  isByYou,
   positionOf,
   readyCount,
   unreadBelow,
@@ -253,6 +254,22 @@ export class Reader {
   }
 
   /**
+   * 改群名（计划 8）：只改打开着的这本书。名字去掉首尾空白；空的、和现在一样就不改。
+   * 群名存进数据库，正在发的那一章已经发出的最后一条后面加一条灰字 你修改群名为“X”（和你发的消息一样排）
+   */
+  rename(bookId: string, name: string): Promise<void> {
+    const groupName = name.trim()
+    return this.enqueue(async () => {
+      const book = this.book
+      const chapter = this.activeChapter()
+      if (!book || book.id !== bookId || !chapter || groupName === '' || groupName === book.groupName) return
+      await this.addMine(chapter, groupName, 'rename')
+      book.groupName = groupName
+      this.emit()
+    })
+  }
+
+  /**
    * 跳章（设计文档 6.7）：点章节列表里的一章。
    * - 已经进群、整章发完、没排在正在发的那一章后面：不用改，界面直接滚过去。
    * - 已经进群，但没发完或者排在后面：从这一章往后第一个没发完的章节接着发。
@@ -372,7 +389,7 @@ export class Reader {
     const sent = messages.slice(chapter.sentCount, target)
     chapter.sentCount = target
     await this.deps.db.chapters.update(chapter.id, { sentCount: target })
-    if (sent.some((m) => m.kind !== 'mine')) {
+    if (sent.some((m) => !isByYou(m))) {
       for (const m of messages.slice(0, target)) if (m.sendState !== undefined) await this.setSendState(m, undefined)
     }
     this.emit()
@@ -445,16 +462,20 @@ export class Reader {
     })
   }
 
-  /** 你发的消息放在正在发的那一章已经发出的最后一条后面（设计文档第 5 节的 seq、sub），马上算发出 */
-  private async addMine(chapter: ChapterRow, text: string): Promise<MessageRow> {
+  /**
+   * 你发的消息放在正在发的那一章已经发出的最后一条后面（设计文档第 5 节的 seq、sub），马上算发出。
+   * kind 是 rename 时是改群名的灰字：同一个事务里把书的群名改成 text
+   */
+  private async addMine(chapter: ChapterRow, text: string, kind: 'mine' | 'rename' = 'mine'): Promise<MessageRow> {
     const { db } = this.deps
     const messages = this.messages.get(chapter.id)!
     const seq = messages[chapter.sentCount - 1]?.seq ?? -1
     const sub = Math.max(0, ...messages.filter((m) => m.seq === seq).map((m) => m.sub)) + 1
-    const row = { bookId: chapter.bookId, chapterId: chapter.id, seq, sub, unitIds: [], kind: 'mine' as const, text, speakerId: null }
-    const id = await db.transaction('rw', [db.messages, db.chapters], async () => {
+    const row = { bookId: chapter.bookId, chapterId: chapter.id, seq, sub, unitIds: [], kind, text, speakerId: null }
+    const id = await db.transaction('rw', [db.messages, db.chapters, db.books], async () => {
       const added = await db.messages.add(row)
       await db.chapters.update(chapter.id, { sentCount: chapter.sentCount + 1 })
+      if (kind === 'rename') await db.books.update(chapter.bookId, { groupName: text })
       return added
     })
     const message: MessageRow = { ...row, id }

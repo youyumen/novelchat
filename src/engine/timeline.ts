@@ -12,16 +12,19 @@ export type TimelineItem =
   | { type: 'gap'; message: MessageRow; time: number }
   | { type: 'message'; message: MessageRow }
 
+/** 你做的事：你发的消息、你改群名的灰字（计划 8）。不等 AI、不算新消息、不算谁说的话 */
+export const isByYou = (m: Pick<MessageRow, 'kind'>): boolean => m.kind === 'mine' || m.kind === 'rename'
+
 /** 旁白里换场景的分隔行（设计文档第 5 节） */
 const isGap = (m: MessageRow): boolean => m.kind === 'narration' && isSceneBreak(m.text)
 
 /**
- * 一章里现在能发的条数（设计文档 6.5、6.6）：从第 0 批起连着存好的几批的消息，加上你发的消息。
+ * 一章里现在能发的条数（设计文档 6.5、6.6）：从第 0 批起连着存好的几批的消息，加上你发的消息和改群名的灰字。
  * 消息按 seq、sub 排好以后，它们正好在最前面。
  */
 export function readyCount(chapter: ChapterRow, messages: MessageRow[]): number {
   const limit = readyBatchCount(chapter) * SEQ_STRIDE
-  return messages.filter((m) => m.kind === 'mine' || m.seq < limit).length
+  return messages.filter((m) => isByYou(m) || m.seq < limit).length
 }
 
 /** 整章都生成好了，也都发出去了 */
@@ -64,7 +67,7 @@ export function buildTimeline(
         items.push({ type: 'gap', message, time: gaps[gapAt++]! })
         continue
       }
-      const who = message.kind === 'mine' ? null : message.speakerId
+      const who = isByYou(message) ? null : message.speakerId
       if (who !== null && who !== narratorId && !joined.has(who)) {
         joined.add(who)
         items.push({ type: 'join', characterId: who })
@@ -76,7 +79,7 @@ export function buildTimeline(
 }
 
 /**
- * 右下角"N 条新消息"（需求 READ-12）：读到的那条消息所在的章节里，后面已经发出的条数（不算你自己发的，也不算换场景的行）；
+ * 右下角"N 条新消息"（需求 READ-12）：读到的那条消息所在的章节里，后面已经发出的条数（不算你自己发的、改群名的灰字，也不算换场景的行）；
  * 已经读到这一章最后一条时，算下一章已经发出的条数。lastId：点一下跳到的消息（那一章已经发出的最后一条）。
  * 还没读过（readMessageId 是 null）就从第一章开头算。
  */
@@ -92,7 +95,7 @@ export function unreadBelow(items: TimelineItem[], readMessageId: number | null)
     messages.forEach((m, i) => {
       if (m.chapterId !== chapterId) return
       lastId = m.id
-      if (i > readAt && m.kind !== 'mine' && !gapIds.has(m.id)) count++
+      if (i > readAt && !isByYou(m) && !gapIds.has(m.id)) count++
     })
     return { count, lastId }
   }

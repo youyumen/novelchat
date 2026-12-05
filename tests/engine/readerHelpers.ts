@@ -133,13 +133,14 @@ export async function setup(text: string) {
   return { db, bookId, chapters, clock, queue, reader, settle, wait }
 }
 
-/** 聊天记录写成文字：分隔条是【章节名】，进群提示是"+名字"，换场景是"~换场景~"，你的消息前面加"我:"，转圈和感叹号写在后面 */
+/** 聊天记录写成文字：分隔条是【章节名】，进群提示是"+名字"，换场景是"~换场景~"，你的消息前面加"我:"，改群名写成"改名:新名字"，转圈和感叹号写在后面 */
 export function shown(reader: Reader): string[] {
   return reader.timeline().map((item: TimelineItem) => {
     if (item.type === 'divider') return `【${item.title}】`
     if (item.type === 'join') return `+${reader.character(item.characterId)?.name ?? '?'}`
     if (item.type === 'gap') return '~换场景~'
     const m = item.message
+    if (m.kind === 'rename') return `改名:${m.text}`
     if (m.kind === 'mine') return `我:${m.text}${m.sendState === 'sending' ? ' …' : m.sendState === 'failed' ? ' !' : ''}`
     return m.text
   })

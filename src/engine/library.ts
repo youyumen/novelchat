@@ -3,7 +3,7 @@ import { isSceneBreak } from '../core/read/sceneBreak'
 import { chaptersOf, messagesOf } from '../db/queries'
 import type { CharacterRow, MessageRow, NovelDb } from '../db/schema'
 import { loadCharacters } from './commit'
-import { visibleChapters } from './timeline'
+import { isByYou, visibleChapters } from './timeline'
 
 /** 聊天列表里一本书的一行（设计文档第 7 节） */
 export interface BookSummary {
@@ -13,7 +13,7 @@ export interface BookSummary {
   members: CharacterRow[]
   /** 群人数：成员加上你 */
   memberCount: number
-  /** 最后一条发进群的消息：人物的写成"林晚：……"，你发的不带名字；换场景的行不算；一条都没发是空的 */
+  /** 最后一条发进群的消息：人物的写成"林晚：……"，你发的不带名字，改群名写成 你修改群名为“X”；换场景的行不算；一条都没发是空的 */
   preview: string
   /** 聊天列表的时间和排序 */
   lastReadAt: number
@@ -50,10 +50,11 @@ export async function bookSummaries(db: NovelDb): Promise<BookSummary[]> {
   )
 }
 
-/** 聊天列表里最后一条消息的写法：人物的前面加"名字："，"某人"也一样；你发的不带名字 */
+/** 聊天列表里最后一条消息的写法：人物的前面加"名字："，"某人"也一样；你发的不带名字；改群名是 你修改群名为“X” */
 export function previewOf(m: MessageRow, characters: CharacterRow[]): string {
+  if (m.kind === 'rename') return `你修改群名为“${m.text}”`
   const text = bubbleText(m)
-  if (m.kind === 'mine') return text
+  if (isByYou(m)) return text
   const name = m.speakerId === null ? '某人' : (characters.find((c) => c.id === m.speakerId)?.name ?? '某人')
   return `${name}：${text}`
 }
