@@ -45,7 +45,7 @@ export const router = createRouter({
     { path: '/rename', component: RenameGroup },
     { path: '/settings', component: Settings },
     { path: '/settings/general', component: SettingsGeneral },
-    // 设置 → 关于微信 → 版本更新（计划 6）
+    // 设置 → 关于工作台 → 版本更新（计划 6）
     { path: '/settings/about', component: About },
     { path: '/settings/about/update', component: AppUpdate },
     // 我 → 服务 → 钱包：零钱是 AI 余额，银行卡里填 Key，账单是 AI 用量（计划 7）

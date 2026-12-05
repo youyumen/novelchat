@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useWalletStore } from '../../../stores/wallet'
-import Icon from '../components/Icon.vue'
 import NavBar from '../components/NavBar.vue'
 import { balanceParts } from '../wallet'
 
 /**
- * 钱包 → 零钱：照安卓微信的样子（白底；黄色圆形图标、"我的零钱"、大字金额；转入零钱通一行；充值、提现两个按钮）。
+ * 钱包 → 零钱：照安卓微信的样子（白底；黄色圆形图标、"我的零钱"、大字金额；充值、提现两个按钮）。
  * 金额是 AI 余额；别的都点了没反应。
+ * 不放"转入零钱通、七日年化"那一行（那是真实理财产品，不能写假收益率），也不写"本服务由财付通提供"（不冒充持牌支付公司）。
  */
 const wallet = useWalletStore()
 const money = computed(() => balanceParts(wallet.balance))
@@ -27,14 +27,6 @@ onMounted(() => void wallet.refresh())
         <div class="label">我的零钱</div>
         <div class="amount"><span class="yen">{{ money.symbol }}</span>{{ money.amount }}</div>
       </div>
-      <div class="promo">
-        <span class="promo-icon"><Icon name="diamond" :size="22" /></span>
-        <div class="promo-body">
-          <div class="promo-title">转入零钱通，能赚又能花</div>
-          <div class="promo-sub">零钱通 七日年化1.18%</div>
-        </div>
-        <Icon class="arrow" name="chevron-right" :size="16" />
-      </div>
       <div class="spacer" />
       <div class="buttons">
         <button class="btn green" type="button">充值</button>
@@ -42,7 +34,6 @@ onMounted(() => void wallet.refresh())
       </div>
       <div class="foot">
         <div class="faq">常见问题</div>
-        <div class="small">本服务由财付通提供</div>
       </div>
     </div>
   </div>
@@ -101,39 +92,6 @@ onMounted(() => void wallet.refresh())
   margin-right: 6px;
   font-size: 32px;
 }
-.promo {
-  display: flex;
-  align-items: center;
-  margin: 28px 24px 0;
-  padding: 12px 0;
-  border-top: 0.5px solid var(--wx-line);
-  border-bottom: 0.5px solid var(--wx-line);
-}
-.promo-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: #f5f5f5;
-  color: var(--wx-yellow);
-}
-.promo-body {
-  flex: 1;
-  margin-left: 12px;
-}
-.promo-title {
-  font-size: 16px;
-}
-.promo-sub {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--wx-text);
-}
-.arrow {
-  color: var(--wx-text-3);
-}
 .spacer {
   flex: 1;
   min-height: 40px;
@@ -168,10 +126,5 @@ onMounted(() => void wallet.refresh())
 .faq {
   font-size: 14px;
   color: var(--wx-link);
-}
-.small {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--wx-text-3);
 }
 </style>

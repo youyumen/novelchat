@@ -13,6 +13,7 @@ import Toast from '../components/Toast.vue'
  * 银行卡 → 添加银行卡：照安卓微信的样子（大标题；"免输卡号添加"银行列表；"输入卡号添加"一行；最底下小字）。
  * "卡号"那一行填的是 Key，填了就出现"下一步"：用这个 Key 测一次连接（地址、模型用设置里的），
  * 通了才保存，换成"已添加"页；不通就弹框写原因。银行列表点了没反应。
+ * 不写"本服务由财付通提供"（不冒充持牌支付公司）。
  */
 const router = useRouter()
 const settings = useSettingsStore()
@@ -76,7 +77,6 @@ const BANKS = [
       <div v-if="cardNo.trim()" class="next-wrap">
         <button class="next" type="button" @click="next">下一步</button>
       </div>
-      <div class="small">本服务由财付通提供</div>
     </div>
     <Toast v-if="busy" icon="loading" />
     <Dialog v-if="message" :message="message" @close="message = ''" />
@@ -93,7 +93,7 @@ const BANKS = [
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 20px;
+  padding: 0 20px 24px;
 }
 .title {
   padding: 28px 0 28px;
@@ -191,11 +191,5 @@ const BANKS = [
   font: inherit;
   font-size: 16px;
   font-weight: 600;
-}
-.small {
-  padding: 32px 0 24px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--wx-text-3);
 }
 </style>

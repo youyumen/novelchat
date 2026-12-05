@@ -4,12 +4,11 @@ import { useRouter } from 'vue-router'
 import { useUpdateStore } from '../../../stores/update'
 import Icon from '../components/Icon.vue'
 import NavBar from '../components/NavBar.vue'
-import { FAKE_WECHAT_VERSION } from '../fakeVersion'
 
 /**
- * 设置 → 关于微信：照安卓微信 8.0.67 的大样子（白底；图标、"微信"、假版本号；三行；最底下协议链接）。
+ * 设置 → 关于工作台：版式照安卓微信 8.0.67 的"关于微信"页（白底；图标、名字、版本号；三行）。
+ * 图标、名字、版本号都是工作台自己的，不用微信的标志、名字和版本号；也不放腾讯的协议链接。
  * 打开时悄悄查一次 GitHub，有新版本就在"版本更新"后面显示 NEW，查不到不提示。只有"版本更新"能点。
- * 最底下一行小字是真实版本号。
  */
 const router = useRouter()
 const update = useUpdateStore()
@@ -27,9 +26,9 @@ function open(row: string): void {
     <NavBar class="nav-white" back />
     <div class="scroll">
       <div class="head">
-        <Icon name="wechat-logo" :size="64" />
-        <div class="name">微信</div>
-        <div class="version">Version {{ FAKE_WECHAT_VERSION }}</div>
+        <Icon name="app-logo" :size="64" />
+        <div class="name">工作台</div>
+        <div class="version">Version {{ update.current }}</div>
       </div>
       <div class="rows">
         <div v-for="r in ROWS" :key="r" class="row" @click="open(r)">
@@ -37,11 +36,6 @@ function open(row: string): void {
           <span v-if="r === '版本更新' && update.hasNew" class="new">NEW</span>
           <Icon class="arrow" name="chevron-right" :size="16" />
         </div>
-      </div>
-      <div class="foot">
-        <div class="links"><span>《软件许可及服务协议》</span></div>
-        <div class="links"><span>《隐私保护指引摘要》</span><span>《隐私保护指引》</span></div>
-        <div class="small">内部版本 {{ update.current }}</div>
       </div>
     </div>
   </div>
@@ -103,20 +97,6 @@ function open(row: string): void {
 }
 .arrow {
   margin-left: auto;
-  color: var(--wx-text-3);
-}
-.foot {
-  margin-top: auto;
-  padding: 40px 16px calc(24px + env(safe-area-inset-bottom));
-  font-size: 12px;
-  line-height: 20px;
-  text-align: center;
-}
-.links {
-  color: var(--wx-link);
-}
-.small {
-  margin-top: 6px;
   color: var(--wx-text-3);
 }
 </style>

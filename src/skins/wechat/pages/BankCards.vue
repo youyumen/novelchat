@@ -9,6 +9,7 @@ import { cardName, keyTail } from '../wallet'
 /**
  * 钱包 → 银行卡：照安卓微信的样子（灰底；一张张彩色圆角卡片；"添加银行卡"一行；最底下"申请信用卡"）。
  * 填了 Key 就显示一张卡，卡号是 Key 的最后 4 位；没填只有"添加银行卡"。只有一张卡：再添加就是换 Key。点卡片没反应。
+ * 不写"本服务由财付通提供"（不冒充持牌支付公司）。
  */
 const router = useRouter()
 const settings = useSettingsStore()
@@ -46,7 +47,6 @@ const CARD = computed(() =>
       <div class="spacer" />
       <div class="foot">
         <div class="apply"><Icon name="card" :size="16" /><span>申请信用卡</span></div>
-        <div class="small">本服务由财付通提供</div>
       </div>
     </div>
   </div>
@@ -140,10 +140,5 @@ const CARD = computed(() =>
   gap: 4px;
   font-size: 14px;
   color: var(--wx-text-2);
-}
-.small {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--wx-text-3);
 }
 </style>

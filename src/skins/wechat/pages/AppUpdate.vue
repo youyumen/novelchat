@@ -8,7 +8,8 @@ import NavBar from '../components/NavBar.vue'
 import { goBack } from '../goBack'
 
 /**
- * 关于微信 → 版本更新：照安卓微信"版本更新"页的大样子（白底；标题、版本号、本次更新、近期更新；底部绿色按钮）。
+ * 关于工作台 → 版本更新：照安卓微信"版本更新"页的大样子（白底；标题、版本号、本次更新、近期更新；底部绿色按钮）。
+ * 标题写"工作台最新版下载"，不写成"安卓微信最新版下载"，不冒充微信的安装包。
  * 按钮跟着状态变：下载 → 正在下载 N% → 安装；没有新版本是灰色"已是最新版本"；没查到是"重试"。
  * 下载时可以返回，下载在后台接着跑。
  */
@@ -74,7 +75,7 @@ async function install(): Promise<void> {
     <div class="scroll">
       <div v-if="loading" class="loading"><Icon name="spinner" :size="28" /></div>
       <template v-else>
-        <h1 class="title">安卓微信最新版下载</h1>
+        <h1 class="title">工作台最新版下载</h1>
         <div class="ver">版本 {{ latest?.version ?? update.current }}</div>
         <template v-if="latest">
           <div class="label">本次更新</div>

@@ -163,7 +163,7 @@ async function main(): Promise<void> {
       ].join('\n'),
     )
   }
-  console.log(`\n发布好了：${next}。手机上打开 我 → 设置 → 关于微信 → 版本更新，就能看到。`)
+  console.log(`\n发布好了：${next}。手机上打开 我 → 设置 → 关于工作台 → 版本更新，就能看到。`)
 }
 
 main().catch((e: unknown) => {
