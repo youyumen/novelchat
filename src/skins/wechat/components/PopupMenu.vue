@@ -2,9 +2,9 @@
 import { useBackClose } from '../back'
 import Icon from './Icon.vue'
 
-/** 标题栏 ⊕ 弹出的深色菜单（照微信列出每一项，只有"发起群聊"能用） */
+/** 标题栏 ⊕ 弹出的深色菜单（照微信列出每一项，"发起群聊"和"添加朋友"能用） */
 const props = defineProps<{ open: boolean }>()
-const emit = defineEmits<{ close: []; pick: [] }>()
+const emit = defineEmits<{ close: []; pick: []; addFriend: [] }>()
 useBackClose(() => emit('close'), () => props.open)
 
 const ITEMS = [
@@ -15,9 +15,13 @@ const ITEMS = [
 ]
 
 function choose(title: string): void {
-  if (title !== '发起群聊') return
-  emit('close')
-  emit('pick')
+  if (title === '发起群聊') {
+    emit('close')
+    emit('pick')
+  } else if (title === '添加朋友') {
+    emit('close')
+    emit('addFriend')
+  }
 }
 </script>
 

@@ -52,7 +52,7 @@ async function leave(): Promise<void> {
         <div v-if="people.length > MAX_SHOWN" class="more">查看更多群成员<Icon name="chevron-right" :size="14" /></div>
       </div>
       <CellGroup>
-        <Cell title="群聊名称" :value="reading.groupName" arrow />
+        <Cell title="群聊名称" :value="reading.groupName" arrow @click="router.push(`/chat/${bookId}/rename`)" />
         <Cell title="群二维码" arrow>
           <template #right><Icon class="qr" name="qrcode" :size="18" /></template>
         </Cell>

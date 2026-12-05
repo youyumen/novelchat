@@ -338,6 +338,72 @@ const ICONS: Record<string, Def> = {
     mode: 'fill',
     body: '<path style="fill:var(--wx-file-txt)" d="M5.5 1.5h9l5 5v16h-14z"/><path style="fill:var(--wx-cell-bg);opacity:.45" d="M14.5 1.5v5h5z"/><path style="stroke:var(--wx-cell-bg)" stroke-width="1.2" stroke-linecap="round" d="M8.5 11h7M8.5 14h7M8.5 17h4.5"/>',
   },
+  // 计划 8：微信团队的头像（自己画的：绿底、一个白色对话泡，不照微信 logo 画）
+  'team-logo': {
+    vb: 48,
+    mode: 'fill',
+    body:
+      '<rect width="48" height="48" style="fill:var(--wx-green)"/>' +
+      '<path style="fill:#fff" d="M24 11c-8.300 0-15 5.600-15 12.500 0 3.900 2.100 7.300 5.400 9.600l-1.300 4.700 5.400-2.900c1.700.5 3.500.8 5.500.8 8.300 0 15-5.600 15-12.500S32.300 11 24 11z"/>' +
+      '<g style="fill:var(--wx-green)"><circle cx="18.500" cy="23.500" r="1.900"/><circle cx="29.500" cy="23.500" r="1.900"/></g>',
+  },
+  // 添加朋友页每一行的图标（线条，颜色由外面定）
+  'af-scan': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<path d="M9 4.500H6.500a2 2 0 00-2 2V9M15 4.500h2.500a2 2 0 012 2V9M9 19.500H6.500a2 2 0 01-2-2V15M15 19.500h2.500a2 2 0 002-2V15"/><circle cx="12" cy="12" r="3"/>',
+  },
+  'af-phone': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<rect x="4.500" y="3" width="15" height="18" rx="2"/><path d="M9.500 8.200c.6 2.800 2.500 5 5.200 6.300l1.100-1.300-1.500-1.200-.8.700c-1-.6-1.800-1.400-2.300-2.400l.7-.8-1.100-1.500z"/>',
+  },
+  'af-radar': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.500"/>',
+  },
+  'af-work': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<path d="M11 4.500c-4.400 0-8 3-8 6.800 0 2 1 3.800 2.700 5l-.6 2.300 2.700-1.400c1 .3 2.100.5 3.200.5"/><circle cx="16.500" cy="15.500" r="4.500"/><path d="M14.800 15.500h3.400M16.500 13.800v3.400"/>',
+  },
+  'af-face': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<circle cx="9" cy="8" r="3.500"/><path d="M3 19.500c.5-3.500 3-5.500 6-5.500s5.500 2 6 5.500z"/><path d="M15.500 5a3.500 3.500 0 010 6.500M17.500 14.500c2 .8 3.200 2.500 3.500 5"/>',
+  },
+  'af-official': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<rect x="4.500" y="3.500" width="15" height="17" rx="2"/><path d="M8 8.500h8M8 12h8M8 15.500h5"/>',
+  },
+  // 通讯录：服务号（2025 起和公众号分开）
+  'service-account': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<path d="M5 6.500a2 2 0 012-2h10a2 2 0 012 2v8a2 2 0 01-2 2h-5l-4 3v-3H7a2 2 0 01-2-2z"/><path d="M9 10.500l2 2 4-4"/>',
+  },
+  // 资料页：发消息、音视频通话
+  'msg-bubble': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<path d="M12 4.500c-4.700 0-8.500 3.100-8.500 7 0 2.200 1.200 4.200 3.200 5.500l-.7 2.500 3-1.600c.9.200 1.900.4 3 .4 4.700 0 8.500-3.100 8.500-6.900S16.700 4.500 12 4.500z"/>',
+  },
+  'av-call': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<path d="M6.500 4.500l2.300-.4 1.600 3.800-1.700 1.300c.9 2 2.400 3.600 4.300 4.500l1.300-1.700 3.800 1.600-.4 2.300c-.2 1-1.100 1.700-2.100 1.600C10.200 17.200 6.800 13.800 6.300 8.600c-.1-1 .6-1.900 1.600-2.100"/><path d="M15 4.500l2 2-2 2M17 6.500h-4"/>',
+  },
 }
 
 const props = withDefaults(defineProps<{ name: string; size?: number }>(), { size: 24 })

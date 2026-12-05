@@ -5,6 +5,7 @@ import Avatar from '../components/Avatar.vue'
 import Cell from '../components/Cell.vue'
 import CellGroup from '../components/CellGroup.vue'
 import Icon from '../components/Icon.vue'
+import { MY_WXID } from '../me'
 
 const router = useRouter()
 
@@ -31,7 +32,7 @@ function open(title: string): void {
       <Avatar :src="MY_AVATAR" :size="64" :radius="8" />
       <div class="info">
         <div class="name">我</div>
-        <div class="wxid">微信号：wxid_k3x9q2m7f1</div>
+        <div class="wxid">微信号：{{ MY_WXID }}</div>
         <span class="status">+ 状态</span>
       </div>
       <Icon class="qr" name="qrcode" :size="20" />

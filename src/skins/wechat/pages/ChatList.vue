@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { MAX_FILE_BYTES } from '../../../core/import/decode'
 import { formatListTime } from '../../../core/read/fakeTime'
 import { pickTxtFile } from '../../../platform/pickFile'
+import { useFriendsStore } from '../../../stores/friends'
 import { useLibraryStore } from '../../../stores/library'
-import { groupAvatarSrcs } from '../avatar'
+import { characterAvatar, groupAvatarSrcs } from '../avatar'
+import { chatRows } from '../chatRows'
 import Dialog from '../components/Dialog.vue'
 import GroupAvatar from '../components/GroupAvatar.vue'
 import Icon from '../components/Icon.vue'
 import NavBar from '../components/NavBar.vue'
 import PopupMenu from '../components/PopupMenu.vue'
+import { TEAM_ID, TEAM_NAME } from '../team'
 
 const library = useLibraryStore()
+const friends = useFriendsStore()
 const router = useRouter()
 const menuOpen = ref(false)
 const message = ref('')
@@ -21,6 +25,7 @@ const now = ref(Date.now())
 const refresh = () => {
   now.value = Date.now()
   void library.refresh()
+  void friends.refresh()
 }
 const onVisibility = () => {
   if (document.visibilityState === 'visible') refresh()
@@ -30,6 +35,9 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onVisibility)
 })
 onUnmounted(() => document.removeEventListener('visibilitychange', onVisibility))
+
+/** 群、朋友的私聊按时间排，微信团队永远最后（计划 8） */
+const rows = computed(() => chatRows(library.books, friends.list, friends.lastDms, friends.introAt))
 
 /** ⊕ → 发起群聊：选 txt，太大直接提示，否则去改群名 */
 async function pick(): Promise<void> {
@@ -53,18 +61,40 @@ async function pick(): Promise<void> {
       </template>
     </NavBar>
     <div class="list">
-      <div v-for="book in library.books" :key="book.id" class="row" @click="router.push('/chat/' + book.id)">
-        <GroupAvatar :srcs="groupAvatarSrcs(book.members)" :size="44" />
-        <div class="body">
-          <div class="top">
-            <span class="name">{{ book.groupName }}({{ book.memberCount }})</span>
-            <span class="time">{{ formatListTime(book.lastReadAt, now) }}</span>
+      <template v-for="r in rows" :key="r.key">
+        <div v-if="r.kind === 'book'" class="row" @click="router.push('/chat/' + r.book.id)">
+          <GroupAvatar :srcs="groupAvatarSrcs(r.book.members)" :size="44" />
+          <div class="body">
+            <div class="top">
+              <span class="name">{{ r.book.groupName }}({{ r.book.memberCount }})</span>
+              <span class="time">{{ formatListTime(r.book.lastReadAt, now) }}</span>
+            </div>
+            <div class="preview">{{ r.book.preview }}</div>
           </div>
-          <div class="preview">{{ book.preview }}</div>
         </div>
-      </div>
+        <div v-else-if="r.kind === 'friend'" class="row" @click="router.push('/dm/' + r.friend.id)">
+          <img class="av" :src="characterAvatar({ isNarrator: false, colorIndex: r.friend.avatar })" alt="" />
+          <div class="body">
+            <div class="top">
+              <span class="name">{{ r.friend.name }}</span>
+              <span class="time">{{ formatListTime(r.at, now) }}</span>
+            </div>
+            <div class="preview">{{ r.preview }}</div>
+          </div>
+        </div>
+        <div v-else class="row" @click="router.push('/dm/' + TEAM_ID)">
+          <span class="av"><Icon name="team-logo" :size="44" /></span>
+          <div class="body">
+            <div class="top">
+              <span class="name">{{ TEAM_NAME }}</span>
+              <span class="time">{{ formatListTime(r.at, now) }}</span>
+            </div>
+            <div class="preview">{{ r.preview }}</div>
+          </div>
+        </div>
+      </template>
     </div>
-    <PopupMenu :open="menuOpen" @close="menuOpen = false" @pick="pick" />
+    <PopupMenu :open="menuOpen" @close="menuOpen = false" @pick="pick" @add-friend="router.push('/add-friend')" />
     <Dialog v-if="message" :message="message" @close="message = ''" />
   </div>
 </template>
@@ -97,6 +127,15 @@ async function pick(): Promise<void> {
 .body {
   flex: 1;
   min-width: 0;
+}
+.av {
+  flex: none;
+  display: block;
+  width: 44px;
+  height: 44px;
+  border-radius: 5px;
+  object-fit: cover;
+  overflow: hidden;
 }
 .top {
   display: flex;

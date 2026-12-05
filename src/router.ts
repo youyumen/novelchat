@@ -1,6 +1,8 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import About from './skins/wechat/pages/About.vue'
 import AddBankCard from './skins/wechat/pages/AddBankCard.vue'
+import AddFriend from './skins/wechat/pages/AddFriend.vue'
+import AddFriendSearch from './skins/wechat/pages/AddFriendSearch.vue'
 import AppUpdate from './skins/wechat/pages/AppUpdate.vue'
 import BankCards from './skins/wechat/pages/BankCards.vue'
 import Bill from './skins/wechat/pages/Bill.vue'
@@ -10,9 +12,12 @@ import Chat from './skins/wechat/pages/Chat.vue'
 import ChatFiles from './skins/wechat/pages/ChatFiles.vue'
 import ChatInfo from './skins/wechat/pages/ChatInfo.vue'
 import ChatList from './skins/wechat/pages/ChatList.vue'
+import ContactProfile from './skins/wechat/pages/ContactProfile.vue'
 import Contacts from './skins/wechat/pages/Contacts.vue'
+import ContactSettings from './skins/wechat/pages/ContactSettings.vue'
 import Discover from './skins/wechat/pages/Discover.vue'
 import Me from './skins/wechat/pages/Me.vue'
+import PrivateChat from './skins/wechat/pages/PrivateChat.vue'
 import RenameGroup from './skins/wechat/pages/RenameGroup.vue'
 import SearchHistory from './skins/wechat/pages/SearchHistory.vue'
 import Service from './skins/wechat/pages/Service.vue'
@@ -43,6 +48,14 @@ export const router = createRouter({
     { path: '/chat/:bookId/files', component: ChatFiles },
     { path: '/chat/:bookId/chapters', component: ChapterList },
     { path: '/rename', component: RenameGroup },
+    // 聊天信息 → 群聊名称：改已有的群（计划 8）
+    { path: '/chat/:bookId/rename', component: RenameGroup },
+    // ⊕ / 通讯录 → 添加朋友 → 搜索 → 资料 → 朋友设置；私聊（朋友和微信团队，计划 8）
+    { path: '/add-friend', component: AddFriend },
+    { path: '/add-friend/search', component: AddFriendSearch },
+    { path: '/contact/:id', component: ContactProfile },
+    { path: '/contact/:id/settings', component: ContactSettings },
+    { path: '/dm/:id', component: PrivateChat },
     { path: '/settings', component: Settings },
     { path: '/settings/general', component: SettingsGeneral },
     // 设置 → 关于工作台 → 版本更新（计划 6）

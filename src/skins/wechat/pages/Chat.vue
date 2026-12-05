@@ -174,6 +174,7 @@ async function send(text: string): Promise<void> {
             </TipLine>
             <TipLine v-else-if="item.type === 'join'">你邀请"{{ reading.character(item.characterId)?.name ?? '' }}"加入了群聊</TipLine>
             <TipLine v-else-if="item.type === 'gap'">{{ formatChatTime(item.time, now) }}</TipLine>
+            <TipLine v-else-if="item.message.kind === 'rename'">你修改群名为“{{ item.message.text }}”</TipLine>
             <MessageRow
               v-else
               :message="item.message"
