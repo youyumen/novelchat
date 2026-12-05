@@ -1,0 +1,3 @@
+# cap sync 每次都用 LF 重写这两个文件；签出时也用 LF，免得同步一次就显示"改过"（发布命令要求没有没提交的改动）
+android/capacitor.settings.gradle text eol=lf
+android/app/capacitor.build.gradle text eol=lf

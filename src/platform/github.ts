@@ -1,7 +1,8 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core'
+import { GITHUB_REPO } from '../core/update'
 
 /** 新版本放在这个仓库的发布页（计划 6） */
-export const RELEASES_URL = 'https://api.github.com/repos/youyumen/novelchat/releases?per_page=6'
+export const RELEASES_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=6`
 
 const TIMEOUT_MS = 15000
 const HEADERS = { Accept: 'application/vnd.github+json' }

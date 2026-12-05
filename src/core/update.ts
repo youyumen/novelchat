@@ -3,6 +3,9 @@
  * 版本号只写在 package.json（"大.中.小"），发布页的标签是 v大.中.小。
  */
 
+/** 新版本发在这个 GitHub 仓库的发布页（App 去这里查，发布命令往这里传） */
+export const GITHUB_REPO = 'youyumen/novelchat'
+
 export type Version = [number, number, number]
 
 /** "1.2.3" 或 "v1.2.3" → [1, 2, 3]；不是这个样子给 null */

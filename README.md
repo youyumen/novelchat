@@ -30,7 +30,8 @@
 
 - 书、阅读进度、AI Key 都只存在你自己的手机里。没有服务器，也没有账号。
 - 识别时，正文会分批发给你填的 AI 接口（比如 DeepSeek），按那家的收费和隐私政策来。
-- 安卓 App 只申请联网权限。
+- 打开"关于微信"时会去 GitHub 查有没有新版本，只是读发布列表，不发你的任何数据。
+- 安卓 App 只申请两个权限：联网，和安装应用（版本更新时把下好的新版本交给系统安装）。
 
 ## 安装和使用
 
@@ -38,7 +39,9 @@
 2. 填 Key：我 → 设置 → 通用 → 更多，填好接口地址、Key、模型，点测试连接。只填 Key 就是用 DeepSeek。
 3. 导入：首页右上角 ⊕ → 发起群聊 → 选 txt。
 
-**更新时直接覆盖安装，不要先卸载。** 卸载会清空手机里的书和阅读进度。
+**更新**：我 → 设置 → 关于微信 → 版本更新，有新版本就能在 App 里下载、安装（1.0.0 起才有这个功能）。第一次安装时系统会要求允许"工作台"安装应用。
+
+**手动更新时直接覆盖安装，不要先卸载。** 卸载会清空手机里的书和阅读进度。
 
 ## 从源码构建
 
@@ -54,6 +57,14 @@ npm run android:apk  # 打正式 apk（要签名配置，见下面）
 ```
 
 正式 apk 打出来在 `android/app/build/outputs/apk/release/app-release.apk`。
+
+**发布新版本**（仓库主人用）：先装好 GitHub 命令行并登录（`winget install --id GitHub.cli`，`gh auth login`），然后在 main 上运行
+
+```bash
+npm run release -- patch "第一条更新说明" "第二条更新说明"   # patch 也可以是 minor / major
+```
+
+它会跑测试、改版本号（只写在 `package.json`）、打正式 apk、提交、打标签、推送，再在 GitHub 上建发布、传 apk。App 里的"版本更新"就是从这里查的。
 
 **签名**：在 `android/keystore.properties`（不进仓库）里写好签名文件：
 
@@ -73,14 +84,15 @@ keyPassword=……
 
 | 目录 | 内容 |
 | --- | --- |
-| `src/core/` | 纯函数：导入和切章、AI 的请求格式和结果检查、阅读速度和假时间 |
+| `src/core/` | 纯函数：导入和切章、AI 的请求格式和结果检查、阅读速度和假时间、版本号和发布列表 |
 | `src/db/` | 本机数据库（IndexedDB，用 Dexie） |
 | `src/engine/` | 提前处理的队列、按速度发消息的阅读引擎（不依赖 Vue） |
 | `src/stores/` | Pinia store，把引擎接到页面上 |
 | `src/skins/wechat/` | 微信样子的页面和组件 |
-| `src/platform/` | 和平台有关的部分（Capacitor）：AI 请求、返回键、前后台、选文件 |
-| `android/` | Capacitor 生成的安卓工程 |
+| `src/platform/` | 和平台有关的部分（Capacitor）：AI 请求、返回键、前后台、选文件、查新版本、下载安装 |
+| `android/` | Capacitor 生成的安卓工程；`ApkInstallerPlugin.java` 是自己写的下载安装插件 |
 | `scripts/try-chapter.ts` | 用真实 AI 试跑一章，看识别效果（Key 写在 `.env.local`，格式见 `.env.example`） |
+| `scripts/release.ts` | 发布新版本（`npm run release`） |
 
 技术栈：Vue 3、TypeScript、Vite、Pinia、Dexie、Capacitor 8、Vitest。
 

@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "android:sync": "npm run build && cap sync android",
-    "android:apk": "npm run android:sync && android\\gradlew.bat -p android assembleRelease"
+    "android:apk": "npm run android:sync && android\\gradlew.bat -p android assembleRelease",
+    "release": "tsx scripts/release.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
