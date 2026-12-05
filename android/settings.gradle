@@ -3,3 +3,15 @@ include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
 
 apply from: 'capacitor.settings.gradle'
+
+// 国内网络连 Maven Central 常常握手失败（用户 2026-12-05 同意用腾讯云镜像）：
+// 所有工程（包括 Capacitor 自带、cap sync 会重新生成的）都先从腾讯云的 Maven 镜像找，
+// 找不到再用各自写的 google() / mavenCentral()
+// 要在任何工程开始配置之前加，镜像才排在第一（根工程的 allprojects 会给子工程先加 google()/mavenCentral()）
+def mavenMirror = 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/'
+gradle.projectsLoaded { g ->
+    g.rootProject.allprojects { p ->
+        p.buildscript.repositories.maven { url = mavenMirror }
+        p.repositories.maven { url = mavenMirror }
+    }
+}
