@@ -12,18 +12,20 @@ import { useBookPage } from '../useBookPage'
 
 /**
  * 聊天信息（设计文档第 7 节"群聊信息"，名字照真微信）：成员格子、照真微信列出的每一行。
- * 能用的只有"查找聊天记录"和最底下的"退出群聊"（删掉这本书）；其他行点了没反应，开关不动。
+ * 能用的只有"查看更多群成员"（原地展开 / 收起）、"群聊名称"、"查找聊天记录"和最底下的"退出群聊"（删掉这本书）；
+ * 其他行点了没反应，开关不动。
  */
 const { reading, router, bookId, ready } = useBookPage()
 const library = useLibraryStore()
 
-/** 一行 5 个，最多 18 个人，再加"+""−"正好 4 行 */
+/** 一行 5 个，收起时最多 18 个人，再加"+""−"正好 4 行 */
 const MAX_SHOWN = 18
 const people = computed(() => [
   { key: 'me', src: MY_AVATAR, name: '我' },
   ...reading.members.map((c) => ({ key: c.id, src: characterAvatar(c), name: c.name })),
 ])
-const shown = computed(() => people.value.slice(0, MAX_SHOWN))
+const expanded = ref(false)
+const shown = computed(() => (expanded.value ? people.value : people.value.slice(0, MAX_SHOWN)))
 const title = computed(() => (ready.value ? `聊天信息(${people.value.length})` : ''))
 
 const asking = ref(false)
@@ -49,7 +51,10 @@ async function leave(): Promise<void> {
           <div class="member"><span class="op"><Icon name="plus" :size="28" /></span></div>
           <div class="member"><span class="op"><Icon name="minus" :size="28" /></span></div>
         </div>
-        <div v-if="people.length > MAX_SHOWN" class="more">查看更多群成员<Icon name="chevron-right" :size="14" /></div>
+        <div v-if="people.length > MAX_SHOWN" class="more" @click="expanded = !expanded">
+          <template v-if="expanded">收起</template>
+          <template v-else>查看更多群成员<Icon name="chevron-right" :size="14" /></template>
+        </div>
       </div>
       <CellGroup>
         <Cell title="群聊名称" :value="reading.groupName" arrow @click="router.push(`/chat/${bookId}/rename`)" />
