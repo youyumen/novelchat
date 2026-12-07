@@ -79,8 +79,8 @@ export async function deleteBook(db: NovelDb, bookId: string): Promise<void> {
   })
 }
 
-/** Dexie 有时把空间不够包在另一个错误里（inner） */
-function isQuotaError(e: unknown): boolean {
+/** Dexie 有时把空间不够包在另一个错误里（inner）；恢复备份也用（计划 10） */
+export function isQuotaError(e: unknown): boolean {
   const err = e as { name?: unknown; inner?: { name?: unknown } } | null
   return err?.name === 'QuotaExceededError' || err?.inner?.name === 'QuotaExceededError'
 }
