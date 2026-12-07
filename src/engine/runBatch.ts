@@ -4,6 +4,7 @@ import { buildRawFallback } from '../core/ai/fallback'
 import { interpretReply } from '../core/ai/interpret'
 import { buildUserPrompt, SYSTEM_PROMPT } from '../core/ai/prompt'
 import { splitUnits } from '../core/parse/units'
+import { activeAi } from '../db/cards'
 import { newId, type NovelDb } from '../db/schema'
 import { getSettings, recordUsage } from '../db/settings'
 import { commitBatch, loadCharacters } from './commit'
@@ -46,7 +47,7 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
   // 太大的一批（比如整章只有一段）直接按原文发，不硬拆
   if (lengthOf(output) > MAX_AI_BATCH_CHARS) return fallback()
 
-  const { ai } = await getSettings(db)
+  const ai = activeAi(await getSettings(db))
   /** 记账（计划 7）：群名取现在的，书已经删了就空着 */
   const record = async (reply: Extract<ChatResult, { ok: true }>): Promise<void> => {
     const book = await db.books.get(chapter.bookId)

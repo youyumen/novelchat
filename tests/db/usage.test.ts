@@ -2,7 +2,7 @@ import Dexie from 'dexie'
 import { describe, expect, it } from 'vitest'
 import { listUsage } from '../../src/db/queries'
 import { NovelDb, type UsageRow } from '../../src/db/schema'
-import { getSettings, recordUsage, saveAiSettings, saveBalance } from '../../src/db/settings'
+import { getSettings, recordUsage } from '../../src/db/settings'
 import { DEFAULT_AI } from '../../src/core/ai/chat'
 import { freshDb } from './fresh'
 
@@ -56,14 +56,5 @@ describe('数据库第 2 版：用量表（计划 7）', () => {
     await recordUsage(db, row(5000, 10))
     await recordUsage(db, row(5000, 20))
     expect((await listUsage(db)).map((r) => r.total)).toEqual([20, 10])
-  })
-
-  it('存余额，别的设置不变', async () => {
-    const db = freshDb()
-    await saveAiSettings(db, { ...DEFAULT_AI, apiKey: 'k' })
-    await saveBalance(db, { amount: '49.74', currency: 'CNY', at: 123 })
-    const s = await getSettings(db)
-    expect(s.balance).toEqual({ amount: '49.74', currency: 'CNY', at: 123 })
-    expect(s.ai.apiKey).toBe('k')
   })
 })

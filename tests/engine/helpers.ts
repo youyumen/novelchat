@@ -1,6 +1,6 @@
 import { DEFAULT_AI, type AiErrorKind, type AiSettings, type ChatMessage, type ChatResult } from '../../src/core/ai/chat'
 import type { NovelDb } from '../../src/db/schema'
-import { saveAiSettings } from '../../src/db/settings'
+import { addCard } from '../../src/db/cards'
 import type { PickedFile } from '../../src/engine/books'
 
 export { freshDb } from '../db/fresh'
@@ -11,8 +11,8 @@ export function fileOf(name: string, text: string): PickedFile {
   return { name, size: bytes.length, arrayBuffer: async () => new Uint8Array(bytes).buffer }
 }
 
-/** 存一个假 Key，不然会停在"没填 Key" */
-export const withKey = (db: NovelDb) => saveAiSettings(db, { ...DEFAULT_AI, apiKey: 'test-key' })
+/** 加一张有假 Key 的卡（计划 9），不然会停在"没填 Key" */
+export const withKey = (db: NovelDb) => addCard(db, { ...DEFAULT_AI, apiKey: 'test-key' }, 0)
 
 export const okReply = (content: string, tokens = 10): ChatResult => ({ ok: true, content, tokens })
 

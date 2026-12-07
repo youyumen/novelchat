@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { PROBE_MESSAGES, type ChatMessage, type ChatResult } from '../../src/core/ai/chat'
+import { PROBE_MESSAGES, type AiSettings, type ChatMessage, type ChatResult } from '../../src/core/ai/chat'
 import { SYSTEM_PROMPT } from '../../src/core/ai/prompt'
+import { addCard, useCard } from '../../src/db/cards'
 import { chaptersOf, listUsage, messagesOf } from '../../src/db/queries'
 import { getSettings } from '../../src/db/settings'
 import { deleteBook, importBook } from '../../src/engine/books'
@@ -58,6 +59,17 @@ describe('runBatch', () => {
     const { db, chapterId, deps } = await setup(SHORT, (m) => okReply(plainReply(m), 30))
     await runBatch(deps, chapterId, 0)
     expect(await listUsage(db)).toMatchObject([{ model: 'deepseek-flash', hit: 0, miss: 0, output: 0, total: 30 }])
+  })
+
+  it('用正在用的那张卡（计划 9）：地址、Key、模型都是它的，账单里的模型也是', async () => {
+    const { db, chapterId } = await setup(SHORT)
+    const kimi = { baseUrl: 'https://api.moonshot.cn/v1', apiKey: 'sk-kimi', model: 'kimi-k2' }
+    await useCard(db, await addCard(db, kimi, 1))
+    const used: AiSettings[] = []
+    const chat = async (ai: AiSettings, m: ChatMessage[]): Promise<ChatResult> => (used.push(ai), okReply(plainReply(m), 30))
+    expect(await runBatch({ db, chat, serialize: (task) => task() }, chapterId, 0)).toEqual({ type: 'done' })
+    expect(used).toEqual([kimi])
+    expect(await listUsage(db)).toMatchObject([{ model: 'kimi-k2', total: 30 }])
   })
 
   it('退出群聊（删书）以后账单还在', async () => {

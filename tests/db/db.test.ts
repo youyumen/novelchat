@@ -1,37 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_AI } from '../../src/core/ai/chat'
 import { chaptersOf, latestBookId, messagesOf } from '../../src/db/queries'
 import type { BookRow, ChapterRow } from '../../src/db/schema'
-import { addUsage, getSettings, saveAiSettings, saveSendSpeed } from '../../src/db/settings'
+import { addUsage, getSettings, saveSendSpeed } from '../../src/db/settings'
 import { freshDb } from './fresh'
 
 describe('设置', () => {
   it('没存过时给默认值；改了拿到的值不影响默认值', async () => {
     const db = freshDb()
     const s = await getSettings(db)
-    expect(s).toEqual({ id: 'app', ai: DEFAULT_AI, sendSpeed: 'normal', usageTokens: 0 })
-    s.ai.apiKey = '改了'
-    expect((await getSettings(db)).ai.apiKey).toBe('')
+    expect(s).toEqual({ id: 'app', cards: [], activeCardId: null, sendSpeed: 'normal', usageTokens: 0 })
+    s.cards.push({ id: 'x', baseUrl: '', apiKey: '改了', model: '', addedAt: 0 })
+    expect((await getSettings(db)).cards).toEqual([])
   })
 
-  it('存 AI 设置；累计用量，0 不记', async () => {
+  it('累计用量，0 不记', async () => {
     const db = freshDb()
-    await saveAiSettings(db, { ...DEFAULT_AI, apiKey: 'k' })
     await addUsage(db, 10)
     await addUsage(db, 5)
     await addUsage(db, 0)
-    const s = await getSettings(db)
-    expect(s.ai.apiKey).toBe('k')
-    expect(s.usageTokens).toBe(15)
+    expect((await getSettings(db)).usageTokens).toBe(15)
   })
 
   it('存消息速度，别的设置不变', async () => {
     const db = freshDb()
-    await saveAiSettings(db, { ...DEFAULT_AI, apiKey: 'k' })
+    await addUsage(db, 7)
     await saveSendSpeed(db, 'fast')
     const s = await getSettings(db)
     expect(s.sendSpeed).toBe('fast')
-    expect(s.ai.apiKey).toBe('k')
+    expect(s.usageTokens).toBe(7)
   })
 })
 

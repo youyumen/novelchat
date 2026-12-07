@@ -89,7 +89,7 @@ export interface MessageRow {
 
 export type { SendSpeed }
 
-/** 上次查到的 AI 余额（计划 7，钱包里的"零钱"） */
+/** 上次查到的 AI 余额（计划 7，钱包里的"零钱"；计划 9 起存在每张卡上） */
 export interface BalanceInfo {
   /** 对方给的文字，比如 "49.74" */
   amount: string
@@ -99,15 +99,26 @@ export interface BalanceInfo {
   at: number
 }
 
+/** 一张银行卡 = 一套 AI 接口（计划 9） */
+export interface CardRow extends AiSettings {
+  /** newId() */
+  id: string
+  /** 添加的时间，排序用 */
+  addedAt: number
+  /** 这张卡上次查到的余额；没查到过就没有 */
+  balance?: BalanceInfo
+}
+
 export interface SettingsRow {
   /** 只有这一行 */
   id: 'app'
-  ai: AiSettings
+  /** 银行卡（计划 9）：每张一套 AI 接口 */
+  cards: CardRow[]
+  /** 正在用的卡；一张卡都没有时是 null */
+  activeCardId: string | null
   sendSpeed: SendSpeed
   /** 一共用了多少 token */
   usageTokens: number
-  /** 没查到过就没有 */
-  balance?: BalanceInfo
   /** 微信团队说明的时间（计划 8）：第一次打开聊天列表时写，以后不变 */
   introAt?: number
 }
@@ -176,7 +187,35 @@ export class NovelDb extends Dexie {
     this.version(2).stores({ usage: '++id, at' })
     // 计划 8：加朋友表和私聊表，别的表不变
     this.version(3).stores({ friends: 'id, addedAt', dms: '++id, [chatId+at]' })
+    // 计划 9：设置里的 ai、balance 变成银行卡（cards、activeCardId）；表和索引都不变
+    this.version(4)
+      .stores({})
+      .upgrade((tx) =>
+        tx
+          .table('settings')
+          .toCollection()
+          .modify((row: Record<string, unknown>) => {
+            Object.assign(row, toCards(row as LegacySettings, newId(), Date.now()))
+            delete row.ai
+            delete row.balance
+          }),
+      )
   }
 }
 
 export const newId = (): string => crypto.randomUUID()
+
+/** 第 4 版以前设置里的 AI 接口和余额 */
+export interface LegacySettings {
+  ai?: AiSettings
+  balance?: BalanceInfo
+}
+
+/** 第 4 版升级（计划 9）：旧的 Key 不空就变成第一张卡（余额跟过去），也是正在用的卡；Key 空着就没有卡 */
+export function toCards(old: LegacySettings, id: string, now: number): Pick<SettingsRow, 'cards' | 'activeCardId'> {
+  const ai = old.ai
+  if (!ai || ai.apiKey.trim() === '') return { cards: [], activeCardId: null }
+  const card: CardRow = { id, baseUrl: ai.baseUrl, apiKey: ai.apiKey, model: ai.model, addedAt: now }
+  if (old.balance) card.balance = old.balance
+  return { cards: [card], activeCardId: id }
+}
