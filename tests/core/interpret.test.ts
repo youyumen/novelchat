@@ -44,6 +44,18 @@ describe('interpretReply', () => {
     expect(r.reason).toContain('不在人物表里')
   })
 
+  it('漏掉的叙述块补成旁白，这一批照样合格', () => {
+    const raw = JSON.stringify({ characters: [], messages: [{ u: [1], k: 'd', s: '林晚' }] })
+    const r = interpretReply(raw, splitUnits('“走吧。”\n第二天。'), [NARRATOR, LINWAN], newId)
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.restored).toEqual([2])
+    expect(r.output.messages.map((m) => [m.kind, m.text, m.speakerId])).toEqual([
+      ['dialogue', '走吧。', LINWAN.id],
+      ['narration', '第二天。', NARRATOR.id],
+    ])
+  })
+
   it('先检查再合并：用了这一批以外的小块，返回失败而不是出错', () => {
     const batch = units.filter((u) => u.id <= 3)
     const raw = JSON.stringify({ characters: [], messages: [{ u: [1], k: 'n' }, { u: [2], k: 'd', a: [3] }, { u: [4], k: 'd' }] })

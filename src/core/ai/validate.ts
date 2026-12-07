@@ -32,6 +32,36 @@ export function deletionRuns(original: string, kept: string): number[] | null {
   return j === kept.length ? runs : null
 }
 
+/** 放进了某条消息（u 或 a）的小块 */
+export function usedIds(result: AiResult): Set<number> {
+  return new Set(result.messages.flatMap((m) => [...m.u, ...(m.a ?? [])]))
+}
+
+/** AI 当成对白的引号块。只引用一个词的引号（他说这叫「正义」）不是对白，旁边的字不是提示语，不能删 */
+export function dialogueIds(result: AiResult): Set<number> {
+  return new Set(result.messages.filter((m) => m.k === 'd').flatMap((m) => m.u))
+}
+
+/** 以冒号结尾：引出下一段的话（"所以我主动开口："） */
+const LEAD_IN = /[：:]\s*$/
+
+/**
+ * 没放进任何消息的小块能不能整块删掉：能删返回 null，不能删返回原因。
+ * 能删的只有：只有标点的小块（比如 ＊＊＊，删掉不丢内容）；不超过 15 字的提示语，也就是
+ * 和 AI 当成对白的引号块在同一段里紧挨着（"陈默说"），或者是一段的最后一块、以冒号结尾、下一段开头就是对白（"所以我主动开口："单独一行）。
+ */
+export function dropProblem(unit: Unit, byId: Map<number, Unit>, dialogue: Set<number>): string | null {
+  if (unit.quoted) return `对白小块 ${unit.id} 被删掉了`
+  if (stripPunct(unit.text) === '') return null
+  if (stripPunct(unit.text).length > MAX_DELETE) return `小块 ${unit.id} 太长，不能整块删掉`
+  const isDialogue = (n: Unit | undefined): n is Unit => n !== undefined && n.quoted && dialogue.has(n.id)
+  const prev = byId.get(unit.id - 1)
+  const next = byId.get(unit.id + 1)
+  const sameParaTag = [prev, next].some((n) => isDialogue(n) && n.para === unit.para)
+  const leadIn = isDialogue(next) && next.para !== unit.para && LEAD_IN.test(unit.text)
+  return sameParaTag || leadIn ? null : `小块 ${unit.id} 不挨着对白，不能整块删掉`
+}
+
 interface Piece {
   msgIndex: number
   ids: number[]
@@ -73,19 +103,12 @@ export function validateResult(units: Unit[], result: AiResult, knownNames: stri
   }
 
   // 3. 整块删掉的小块
-  const used = new Set<number>()
-  for (const m of result.messages) for (const id of [...m.u, ...(m.a ?? [])]) used.add(id)
-  // AI 当成对白的引号块。只引用一个词的引号（他说这叫「正义」）不是对白，旁边的字不是提示语，不能删
-  const dialogue = new Set(result.messages.filter((m) => m.k === 'd').flatMap((m) => m.u))
+  const used = usedIds(result)
+  const dialogue = dialogueIds(result)
   for (const u of units) {
     if (used.has(u.id)) continue
-    if (u.quoted) return fail(`对白小块 ${u.id} 被删掉了`)
-    if (stripPunct(u.text) === '') continue // 只有标点的小块（比如 ＊＊＊）删掉不丢内容
-    if (stripPunct(u.text).length > MAX_DELETE) return fail(`小块 ${u.id} 太长，不能整块删掉`)
-    const nearQuote = [byId.get(u.id - 1), byId.get(u.id + 1)].some(
-      (n) => n !== undefined && n.para === u.para && n.quoted && dialogue.has(n.id),
-    )
-    if (!nearQuote) return fail(`小块 ${u.id} 不挨着对白，不能整块删掉`)
+    const problem = dropProblem(u, byId, dialogue)
+    if (problem !== null) return fail(problem)
   }
 
   // 4. 文字只删不加

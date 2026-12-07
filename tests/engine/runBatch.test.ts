@@ -67,11 +67,19 @@ describe('runBatch', () => {
     expect(await listUsage(db)).toMatchObject([{ groupName: '群', total: 30 }])
   })
 
-  it('第一次不合格，再问一次', async () => {
+  it('第一次不合格，再问一次，告诉 AI 上次哪里不对', async () => {
     const { db, chapterId, deps, calls } = await setup(SHORT, bad, (m) => okReply(plainReply(m)))
     expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
     expect(calls).toHaveLength(2)
+    expect(calls[0]![1]!.content).not.toContain('【上次的问题】')
+    expect(calls[1]![1]!.content).toContain('【上次的问题】\n上一次的结果没通过程序检查：AI 返回的不是 JSON。')
     expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: false })
+  })
+
+  it('上次是被截断（不是没通过检查），重试时不写原因', async () => {
+    const { chapterId, deps, calls } = await setup(SHORT, () => errReply('truncated'), (m) => okReply(plainReply(m)))
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(calls[1]![1]!.content).not.toContain('【上次的问题】')
   })
 
   it('两次都不合格，按原文发', async () => {

@@ -59,12 +59,15 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
       ...(reply.usage ?? { hit: 0, miss: 0, output: 0, total: reply.tokens }),
     })
   }
+  /** 上一次没通过检查的原因，重试时告诉 AI；被截断、被拒的没有 */
+  let problem: string | undefined
   for (let attempt = 0; attempt < CONTENT_ATTEMPTS; attempt++) {
     const characters = await loadCharacters(db, chapter.bookId)
     const reply = await chat(ai, [
       { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: buildUserPrompt(characters, context, output) },
+      { role: 'user', content: buildUserPrompt(characters, context, output, problem) },
     ])
+    problem = undefined
     if (!reply.ok) {
       if (reply.error.kind === 'truncated') continue
       if (reply.error.kind !== 'rejected') return { type: 'stopped', error: reply.error }
@@ -76,15 +79,17 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
     }
     await record(reply)
     // 用存之前重新读出来的人物表：别的批可能刚加了同一个新人物
-    const accepted = await serialize(async () => {
+    const checked = await serialize(async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
       // 等回复的时候章节可能被删了（解散了群聊），或者这一批已经存好了：不用再存
       const current = await db.chapters.get(chapterId)
-      if (!current || current.doneBatches.includes(batch)) return true
+      if (!current || current.doneBatches.includes(batch)) return { ok: true }
       const r = interpretReply(reply.content, output, await loadCharacters(db, chapter.bookId), newId)
-      if (r.ok) await commitBatch(db, chapterId, batch, { kind: 'ai', output: r.output })
-      return r.ok
+      if (!r.ok) return r
+      await commitBatch(db, chapterId, batch, { kind: 'ai', output: r.output })
+      return { ok: true }
     })
-    if (accepted) return { type: 'done' }
+    if (checked.ok) return { type: 'done' }
+    problem = checked.reason
   }
   return fallback()
 }

@@ -28,6 +28,12 @@ describe('buildUserPrompt', () => {
   it('还没有人物、也没有参考块时', () => {
     expect(buildUserPrompt([NARRATOR], [], splitUnits('甲。\n乙。'))).toBe('【人物表】\n（还没有）\n\n【原文】\n[1] 甲。\n\n[2] 乙。')
   })
+
+  it('重试时在最后写上上次没通过检查的原因', () => {
+    expect(buildUserPrompt([NARRATOR], [], splitUnits('甲。'), '小块 1 不挨着对白，不能整块删掉')).toBe(
+      '【人物表】\n（还没有）\n\n【原文】\n[1] 甲。\n\n【上次的问题】\n上一次的结果没通过程序检查：小块 1 不挨着对白，不能整块删掉。这次改正它，其他照原来的规则输出这一批。',
+    )
+  })
 })
 
 describe('SYSTEM_PROMPT', () => {

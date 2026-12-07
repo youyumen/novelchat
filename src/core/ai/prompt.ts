@@ -15,11 +15,15 @@ export function formatCharacters(characters: CharacterRef[]): string {
   return people.map((c) => (c.aliases.length > 0 ? `${c.name}（别名：${c.aliases.join('、')}）` : c.name)).join('\n')
 }
 
-/** 每次请求里变化的部分：人物表 + 参考小块 + 这一批要输出的小块 */
-export function buildUserPrompt(characters: CharacterRef[], context: Unit[], output: Unit[]): string {
+/**
+ * 每次请求里变化的部分：人物表 + 参考小块 + 这一批要输出的小块。
+ * problem：重试时上一次没通过检查的原因，放在最后（前面和上一次一样，能用上缓存）
+ */
+export function buildUserPrompt(characters: CharacterRef[], context: Unit[], output: Unit[], problem?: string): string {
   const parts = [`【人物表】\n${formatCharacters(characters)}`]
   if (context.length > 0) parts.push(`【参考】（上一批最后几块，只看不输出）\n${formatUnits(context)}`)
   parts.push(`【原文】\n${formatUnits(output)}`)
+  if (problem !== undefined) parts.push(`【上次的问题】\n上一次的结果没通过程序检查：${problem}。这次改正它，其他照原来的规则输出这一批。`)
   return parts.join('\n\n')
 }
 

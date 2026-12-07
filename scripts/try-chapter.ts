@@ -86,16 +86,19 @@ async function main(): Promise<void> {
     for (const [b, spec] of batches.entries()) {
       const { output, context } = unitsOfBatch(units, spec)
       let messages: MessageDraft[] | null = null
+      /** 上一次没通过检查的原因，重试时告诉 AI（和 App 里一样） */
+      let problem: string | undefined
       if (lengthOf(output) > MAX_AI_BATCH_CHARS) lines.push(`> 第 ${b + 1} 批超过 ${MAX_AI_BATCH_CHARS} 字，不问 AI`, '')
       for (let attempt = 1; attempt <= 2 && messages === null && lengthOf(output) <= MAX_AI_BATCH_CHARS; attempt++) {
         const reply = await callChat(
           ai,
           [
             { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: buildUserPrompt(characters, context, output) },
+            { role: 'user', content: buildUserPrompt(characters, context, output, problem) },
           ],
           fetchTransport,
         )
+        problem = undefined
         if (!reply.ok) {
           lines.push(`> 第 ${b + 1} 批第 ${attempt} 次请求失败：${reply.error.kind} ${reply.error.message ?? ''}`, '')
           continue
@@ -114,8 +117,10 @@ async function main(): Promise<void> {
           }
           }
           messages = r.output.messages
+          if (r.restored.length > 0) lines.push(`> 第 ${b + 1} 批补回了 AI 漏掉的小块 ${r.restored.join('、')}`, '')
         } else {
           raw.rejected = r.reason
+          problem = r.reason
           lines.push(`> 第 ${b + 1} 批第 ${attempt} 次不合格：${r.reason}`, '')
         }
       }

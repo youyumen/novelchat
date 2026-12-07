@@ -134,6 +134,30 @@ describe('validateResult', () => {
     expect(reasonOf(validateResult(u, r, ['陈默']))).toContain('不挨着对白')
   })
 
+  it('单独一行、以冒号结尾、下一段就是对白的提示语可以整块删掉', () => {
+    const u = splitUnits('所以我主动开口：\n“老师，这片田可以收成什么作物？”')
+    const r: AiResult = { characters: [], messages: [{ u: [2], k: 'd', s: '鲁迪' }] }
+    expect(validateResult(u, r, ['鲁迪'])).toEqual({ ok: true })
+  })
+
+  it('以冒号结尾、但下一段不是对白时不能整块删掉', () => {
+    const u = splitUnits('他在信上这样写：\n天快亮了。')
+    const r: AiResult = { characters: [], messages: [{ u: [2], k: 'n' }] }
+    expect(reasonOf(validateResult(u, r, []))).toContain('不挨着对白')
+  })
+
+  it('以冒号结尾、下一段的引号 AI 没当成对白时不能整块删掉', () => {
+    const u = splitUnits('他在信上这样写：\n“正义”两个字写得很大。')
+    const r: AiResult = { characters: [], messages: [{ u: [2, 3], k: 'n' }] }
+    expect(reasonOf(validateResult(u, r, []))).toContain('不挨着对白')
+  })
+
+  it('以冒号结尾、对白在上一段时不能整块删掉', () => {
+    const u = splitUnits('“走吧。”\n他想了想，又补了一句：')
+    const r: AiResult = { characters: [], messages: [{ u: [1], k: 'd', s: '陈默' }] }
+    expect(reasonOf(validateResult(u, r, ['陈默']))).toContain('不挨着对白')
+  })
+
   it('对话很密、提示语很多的章节不会被误拦', () => {
     const text = Array.from({ length: 30 }, (_, i) => `“第${i}句，”陈默说，“好。”`).join('\n')
     const messages: AiMessage[] = Array.from({ length: 30 }, (_, i) => [
