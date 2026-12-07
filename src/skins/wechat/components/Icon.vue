@@ -417,6 +417,43 @@ const ICONS: Record<string, Def> = {
     sw: 1.5,
     body: '<path d="M6.500 4.500l2.300-.4 1.600 3.800-1.700 1.300c.9 2 2.400 3.600 4.300 4.500l1.300-1.700 3.800 1.600-.4 2.300c-.2 1-1.100 1.700-2.100 1.600C10.200 17.200 6.800 13.800 6.300 8.600c-.1-1 .6-1.900 1.600-2.100"/><path d="M15 4.500l2 2-2 2M17 6.500h-4"/>',
   },
+  // 聊天记录管理、备份与恢复（计划 10）
+  'chat-transfer': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<path d="M9 4.500H6.500a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2V15"/><rect x="9" y="4.500" width="10.500" height="10.500" rx="1.500"/><path d="M12 9.800h4.500M14.500 7.800l2 2-2 2"/>',
+  },
+  'backup-clock': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<path d="M4.600 9.500A8 8 0 114 12"/><path d="M4.200 5.500v4.200h4.200"/><path d="M12 7.500V12l3 2"/>',
+  },
+  'backup-clock-lg': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.1,
+    body: '<path d="M4.600 9.500A8 8 0 114 12"/><path d="M4.200 5.500v4.200h4.200"/><path d="M12 7.500V12l3 2"/>',
+  },
+  monitor: {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<rect x="3.500" y="4.500" width="17" height="11.500" rx="1.500"/><path d="M9 20h6M12 16v4"/>',
+  },
+  devices: {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<path d="M14 17H5a1.500 1.500 0 01-1.500-1.500v-9A1.500 1.500 0 015 5h12a1.500 1.500 0 011.500 1.500V9"/><path d="M7 20h7"/><rect x="15" y="10.500" width="6" height="9.500" rx="1.200"/>',
+  },
+  'phone-in': {
+    vb: 24,
+    mode: 'stroke',
+    sw: 1.5,
+    body: '<rect x="6.500" y="3" width="11" height="18" rx="2"/><path d="M12 7v7M9.300 11.500L12 14.200l2.700-2.700M10.500 18h3"/>',
+  },
 }
 
 const props = withDefaults(defineProps<{ name: string; size?: number }>(), { size: 24 })

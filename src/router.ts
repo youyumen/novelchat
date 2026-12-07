@@ -4,6 +4,7 @@ import AddBankCard from './skins/wechat/pages/AddBankCard.vue'
 import AddFriend from './skins/wechat/pages/AddFriend.vue'
 import AddFriendSearch from './skins/wechat/pages/AddFriendSearch.vue'
 import AppUpdate from './skins/wechat/pages/AppUpdate.vue'
+import Backup from './skins/wechat/pages/Backup.vue'
 import BankCards from './skins/wechat/pages/BankCards.vue'
 import Bill from './skins/wechat/pages/Bill.vue'
 import CardAdded from './skins/wechat/pages/CardAdded.vue'
@@ -11,6 +12,7 @@ import CardDetail from './skins/wechat/pages/CardDetail.vue'
 import ChapterList from './skins/wechat/pages/ChapterList.vue'
 import Chat from './skins/wechat/pages/Chat.vue'
 import ChatFiles from './skins/wechat/pages/ChatFiles.vue'
+import ChatHistory from './skins/wechat/pages/ChatHistory.vue'
 import ChatInfo from './skins/wechat/pages/ChatInfo.vue'
 import ChatList from './skins/wechat/pages/ChatList.vue'
 import ContactProfile from './skins/wechat/pages/ContactProfile.vue'
@@ -60,6 +62,9 @@ export const router = createRouter({
     { path: '/dm/:id', component: PrivateChat },
     { path: '/settings', component: Settings },
     { path: '/settings/general', component: SettingsGeneral },
+    // 设置 → 聊天记录管理 → 备份与恢复（计划 10）
+    { path: '/settings/chat-history', component: ChatHistory },
+    { path: '/settings/chat-history/backup', component: Backup },
     // 设置 → 关于工作台 → 版本更新（计划 6）
     { path: '/settings/about', component: About },
     { path: '/settings/about/update', component: AppUpdate },

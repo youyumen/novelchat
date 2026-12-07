@@ -8,7 +8,7 @@ import NavBar from '../components/NavBar.vue'
 
 /**
  * 设置：照安卓微信 8.0.67 以后的新样子（上面一个搜索框，按"账号""通用""功能""帮助与关于"分组）。
- * 能点的："通用"里的"更多"（AI 接口页）、"关于工作台"（版本更新在里面）。
+ * 能点的："通用"里的"更多"（AI 接口页）、"功能"里的"聊天记录管理"（备份与恢复，计划 10）、"关于工作台"（版本更新在里面）。
  * "关于工作台"后面是工作台自己的真实版本号，不冒充微信的版本。
  */
 const router = useRouter()
@@ -26,6 +26,7 @@ const SECTIONS: { title: string; rows: { title: string; value?: string }[] }[] =
 
 function open(section: string, row: string): void {
   if (section === '通用' && row === '更多') void router.push('/settings/general')
+  if (section === '功能' && row === '聊天记录管理') void router.push('/settings/chat-history')
   if (section === '帮助与关于' && row === '关于工作台') void router.push('/settings/about')
 }
 </script>
