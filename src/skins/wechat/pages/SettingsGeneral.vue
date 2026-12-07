@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import type { AiSettings } from '../../../core/ai/chat'
 import { aiErrorText } from '../../../core/ai/errorText'
 import { useSettingsStore } from '../../../stores/settings'
 import CellGroup from '../components/CellGroup.vue'
@@ -8,23 +7,19 @@ import Dialog from '../components/Dialog.vue'
 import NavBar from '../components/NavBar.vue'
 import Toast from '../components/Toast.vue'
 
-/** 设置 → 通用 → 更多：AI 接口的地址、模型（Key 在 钱包 → 银行卡，计划 7）、测试连接、连不上的原因、累计用量 */
+/**
+ * 设置 → 通用 → 更多：测试连接（测正在用的那张卡）、连不上的原因、累计用量。
+ * 地址、Key、模型都在 钱包 → 银行卡 里（计划 9），这里不再改。
+ */
 const settings = useSettingsStore()
-const form = ref<AiSettings>({ ...settings.ai })
 const busy = ref(false)
 const toast = ref<{ icon: 'success' | 'fail'; text: string } | null>(null)
 const message = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
-onMounted(async () => {
-  await settings.load()
-  form.value = { ...settings.ai }
-})
+onMounted(() => void settings.load())
 onUnmounted(() => clearTimeout(toastTimer))
 
-const changed = computed(
-  () => form.value.baseUrl !== settings.ai.baseUrl || form.value.apiKey !== settings.ai.apiKey || form.value.model !== settings.ai.model,
-)
 const stopped = computed(() => (settings.error && settings.error.kind !== 'cancelled' ? aiErrorText(settings.error) : ''))
 
 function showToast(icon: 'success' | 'fail', text: string): void {
@@ -33,17 +28,10 @@ function showToast(icon: 'success' | 'fail', text: string): void {
   toastTimer = setTimeout(() => (toast.value = null), 2000)
 }
 
-async function save(): Promise<void> {
-  if (!changed.value) return
-  await settings.save(form.value)
-  form.value = { ...settings.ai }
-  showToast('success', '已保存')
-}
-
 async function test(): Promise<void> {
   if (busy.value) return
   busy.value = true
-  const result = await settings.test(form.value)
+  const result = await settings.test(settings.ai)
   busy.value = false
   if (result.ok) showToast('success', '连接成功')
   else message.value = aiErrorText(result.error)
@@ -52,22 +40,8 @@ async function test(): Promise<void> {
 
 <template>
   <div class="page">
-    <NavBar title="更多" back>
-      <template #right>
-        <button class="save" type="button" :disabled="!changed" @click="save">保存</button>
-      </template>
-    </NavBar>
+    <NavBar title="更多" back />
     <div class="scroll">
-      <CellGroup>
-        <label class="row">
-          <span class="label">地址</span>
-          <input v-model="form.baseUrl" class="input" type="url" placeholder="https://api.deepseek.com" autocomplete="off" spellcheck="false" />
-        </label>
-        <label class="row">
-          <span class="label">模型</span>
-          <input v-model="form.model" class="input" type="text" placeholder="deepseek-flash" autocomplete="off" spellcheck="false" />
-        </label>
-      </CellGroup>
       <CellGroup class="gap">
         <button class="test" type="button" @click="test">测试连接</button>
       </CellGroup>
@@ -92,55 +66,6 @@ async function test(): Promise<void> {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-}
-.save {
-  min-width: 0 !important;
-  height: 32px !important;
-  padding: 0 12px !important;
-  border-radius: 4px;
-  background: var(--wx-green) !important;
-  color: var(--wx-on-green) !important;
-  font: inherit;
-  font-size: 14px;
-}
-.save:disabled {
-  opacity: 0.4;
-}
-.row {
-  display: flex;
-  align-items: center;
-  height: 56px;
-  padding: 0 16px;
-  position: relative;
-}
-.row + .row::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 16px;
-  right: 0;
-  border-top: 0.5px solid var(--wx-line);
-}
-.label {
-  flex: none;
-  width: 72px;
-  font-size: 17px;
-}
-.input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: none;
-  font: inherit;
-  font-size: 17px;
-  color: var(--wx-text);
-  caret-color: var(--wx-green);
-}
-.input::placeholder {
-  color: var(--wx-text-3);
 }
 .gap {
   margin-top: 8px;

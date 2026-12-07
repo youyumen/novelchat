@@ -61,14 +61,41 @@ export function billColor(bookId: string): string {
   return BILL_COLORS[h % BILL_COLORS.length]!
 }
 
-/** 卡片上的名字：DeepSeek 的地址叫 DeepSeek，别家用网址里的主机名 */
-export function cardName(baseUrl: string): string {
+/** 认得出的平台：网址主机名里有这段字，就叫这个名字、用这个颜色（颜色照真微信卡片的红绿蓝橙） */
+const PROVIDERS: { match: string; name: string; color: string }[] = [
+  { match: 'deepseek', name: 'DeepSeek', color: '#2f7fd0' },
+  { match: 'moonshot', name: 'Kimi', color: '#15876b' },
+  { match: 'aliyuncs', name: '通义', color: '#e0904a' },
+  { match: 'bigmodel', name: '智谱', color: '#d6534f' },
+  { match: 'siliconflow', name: '硅基流动', color: '#7d5bc6' },
+  { match: 'openai', name: 'OpenAI', color: '#15876b' },
+]
+/** 认不出来的按网址挑一个 */
+const OTHER_COLORS = ['#2f7fd0', '#15876b', '#d6534f', '#e0904a']
+
+function hostOf(baseUrl: string): string | null {
   try {
-    const host = new URL(baseUrl.trim()).hostname
-    return host.includes('deepseek') ? 'DeepSeek' : host
+    return new URL(baseUrl.trim()).hostname
   } catch {
-    return '银行卡'
+    return null
   }
+}
+
+/** 卡片上的名字：认得出的平台用平台名，别家用网址里的主机名 */
+export function cardName(baseUrl: string): string {
+  const host = hostOf(baseUrl)
+  if (host === null) return '银行卡'
+  return PROVIDERS.find((p) => host.includes(p.match))?.name ?? host
+}
+
+/** 卡片颜色：认得出的平台固定一个颜色，别家按主机名挑 */
+export function cardColor(baseUrl: string): string {
+  const host = hostOf(baseUrl) ?? ''
+  const known = PROVIDERS.find((p) => host.includes(p.match))
+  if (known) return known.color
+  let h = 0
+  for (const ch of host) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return OTHER_COLORS[h % OTHER_COLORS.length]!
 }
 
 /** 卡号最后 4 位 = Key 的最后 4 位 */

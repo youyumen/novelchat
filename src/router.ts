@@ -7,6 +7,7 @@ import AppUpdate from './skins/wechat/pages/AppUpdate.vue'
 import BankCards from './skins/wechat/pages/BankCards.vue'
 import Bill from './skins/wechat/pages/Bill.vue'
 import CardAdded from './skins/wechat/pages/CardAdded.vue'
+import CardDetail from './skins/wechat/pages/CardDetail.vue'
 import ChapterList from './skins/wechat/pages/ChapterList.vue'
 import Chat from './skins/wechat/pages/Chat.vue'
 import ChatFiles from './skins/wechat/pages/ChatFiles.vue'
@@ -16,6 +17,7 @@ import ContactProfile from './skins/wechat/pages/ContactProfile.vue'
 import Contacts from './skins/wechat/pages/Contacts.vue'
 import ContactSettings from './skins/wechat/pages/ContactSettings.vue'
 import Discover from './skins/wechat/pages/Discover.vue'
+import EditCard from './skins/wechat/pages/EditCard.vue'
 import Me from './skins/wechat/pages/Me.vue'
 import PrivateChat from './skins/wechat/pages/PrivateChat.vue'
 import RenameGroup from './skins/wechat/pages/RenameGroup.vue'
@@ -69,6 +71,9 @@ export const router = createRouter({
     { path: '/wallet/cards/add', component: AddBankCard },
     // 添加成功：换掉添加页（返回直接回银行卡）
     { path: '/wallet/cards/added', component: CardAdded },
+    // 点一张卡：卡片详情；点卡号 / 地址 / 模型进修改页（计划 9）
+    { path: '/wallet/cards/:id', component: CardDetail },
+    { path: '/wallet/cards/:id/edit/:field', component: EditCard },
     { path: '/wallet/bill', component: Bill },
   ],
 })

@@ -4,18 +4,19 @@ import { useRouter } from 'vue-router'
 import { useSettingsStore } from '../../../stores/settings'
 import Icon from '../components/Icon.vue'
 import NavBar from '../components/NavBar.vue'
-import { cardName, keyTail } from '../wallet'
+import { cardColor, cardName, keyTail } from '../wallet'
 
 /**
  * 钱包 → 银行卡：照安卓微信的样子（灰底；一张张彩色圆角卡片；"添加银行卡"一行；最底下"申请信用卡"）。
- * 填了 Key 就显示一张卡，卡号是 Key 的最后 4 位；没填只有"添加银行卡"。只有一张卡：再添加就是换 Key。点卡片没反应。
+ * 每张卡是一套 AI 接口（地址、Key、模型，计划 9），正在用的排第一张、不加标记；没有卡只有"添加银行卡"。点卡片进卡片详情。
  * 不写"本服务由财付通提供"（不冒充持牌支付公司）。
  */
 const router = useRouter()
 const settings = useSettingsStore()
 onMounted(() => void settings.load())
-const CARD = computed(() =>
-  settings.ai.apiKey.trim() === '' ? null : { name: cardName(settings.ai.baseUrl), type: '储蓄卡', last4: keyTail(settings.ai.apiKey) },
+/** store 里已经排好序了 */
+const CARDS = computed(() =>
+  settings.cards.map((c) => ({ id: c.id, name: cardName(c.baseUrl), color: cardColor(c.baseUrl), type: '储蓄卡', last4: keyTail(c.apiKey) })),
 )
 </script>
 
@@ -27,16 +28,22 @@ const CARD = computed(() =>
       </template>
     </NavBar>
     <div class="scroll">
-      <div v-if="CARD" class="card">
+      <div
+        v-for="c in CARDS"
+        :key="c.id"
+        class="card"
+        :style="{ background: c.color }"
+        @click="router.push('/wallet/cards/' + c.id)"
+      >
         <div class="card-top">
-          <span class="badge"><Icon name="card" :size="16" /></span>
+          <span class="badge" :style="{ color: c.color }"><Icon name="card" :size="16" /></span>
           <div>
-            <div class="card-name">{{ CARD.name }}</div>
-            <div class="card-type">{{ CARD.type }}</div>
+            <div class="card-name">{{ c.name }}</div>
+            <div class="card-type">{{ c.type }}</div>
           </div>
         </div>
         <div class="card-no">
-          <span>••••</span><span>••••</span><span>••••</span><span class="last4">{{ CARD.last4 }}</span>
+          <span>••••</span><span>••••</span><span>••••</span><span class="last4">{{ c.last4 }}</span>
         </div>
         <Icon class="watermark" name="card" :size="120" />
       </div>
@@ -74,7 +81,6 @@ const CARD = computed(() =>
   padding: 16px 16px 0;
   box-sizing: border-box;
   border-radius: 8px;
-  background: #2f7fd0;
   color: #fff;
 }
 .card-top {
@@ -90,7 +96,6 @@ const CARD = computed(() =>
   height: 26px;
   border-radius: 50%;
   background: #fff;
-  color: #2f7fd0;
 }
 .card-name {
   font-size: 16px;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { UsageRow } from '../../src/db/schema'
-import { BILL_COLORS, balanceParts, billColor, billTime, cardName, groupByMonth, keyTail, tokensText } from '../../src/skins/wechat/wallet'
+import { BILL_COLORS, balanceParts, billColor, billTime, cardColor, cardName, groupByMonth, keyTail, tokensText } from '../../src/skins/wechat/wallet'
 
 describe('钱包的显示格式（计划 7）', () => {
   it('余额：没查到过是 ¥0.00；人民币用 ¥，美元用 $', () => {
@@ -36,10 +36,18 @@ describe('钱包的显示格式（计划 7）', () => {
     expect(BILL_COLORS).toContain(billColor('book-2'))
   })
 
-  it('卡片：DeepSeek 的地址叫 DeepSeek，别家用网址；卡号是 Key 的最后 4 位', () => {
+  it('卡片：认得出的平台用平台名，别家用网址；卡号是 Key 的最后 4 位', () => {
     expect(cardName('https://api.deepseek.com')).toBe('DeepSeek')
-    expect(cardName('https://api.openai.com/v1')).toBe('api.openai.com')
+    expect(cardName('https://api.moonshot.cn/v1')).toBe('Kimi')
+    expect(cardName('https://dashscope.aliyuncs.com/compatible-mode/v1')).toBe('通义')
+    expect(cardName('https://api.example.com/v1')).toBe('api.example.com')
     expect(cardName('不是网址')).toBe('银行卡')
     expect(keyTail(' sk-abcd1234 ')).toBe('1234')
+  })
+
+  it('卡片颜色：同一个平台总是同一个颜色，网址不对也有颜色', () => {
+    expect(cardColor('https://api.deepseek.com')).toBe(cardColor('https://api.deepseek.com/v1'))
+    expect(cardColor('https://api.example.com/v1')).toBe(cardColor('https://api.example.com/v1'))
+    expect(cardColor('不是网址')).toMatch(/^#[0-9a-f]{6}$/)
   })
 })
