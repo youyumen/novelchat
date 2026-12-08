@@ -61,7 +61,7 @@ describe('Reader：改群名（计划 8）', () => {
     const { db, bookId, chapters, reader, settle } = await setup(THREE)
     await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '林晚：你好'])
     await reader.open(bookId)
-    await reader.send('继续')
+    await reader.send('@所有人 继续')
     await settle()
     const last = (await messagesOf(db, chapters[0]!.id)).at(-1)!
     await reader.savePosition(last.id)

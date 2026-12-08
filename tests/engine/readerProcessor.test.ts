@@ -36,13 +36,13 @@ describe('Reader 和预处理队列一起', () => {
     let fail = true
     const { db, bookId, reader, idle } = await together((m) => (fail ? errReply('auth') : okReply(plainReply(m))))
     await reader.open(bookId)
-    await reader.send('继续')
+    await reader.send('@所有人 继续')
     await idle()
-    expect(shown(reader)).toEqual(['【第一章 夜】', '我:继续 !'])
+    expect(shown(reader)).toEqual(['【第一章 夜】', '我:@所有人 继续 !'])
     fail = false
     const [first] = await chaptersOf(db, bookId)
     await reader.retry((await messagesOf(db, first!.id))[0]!.id)
     await idle()
-    expect(shown(reader)).toEqual(['【第一章 夜】', '我:继续', '正文一。'])
+    expect(shown(reader)).toEqual(['【第一章 夜】', '我:@所有人 继续', '正文一。'])
   })
 })

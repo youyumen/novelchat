@@ -37,7 +37,7 @@ describe('Reader：跳章', () => {
     const { db, bookId, chapters, queue, reader } = await setup(THREE)
     const first = chapters[0]!.id
     await reader.open(bookId)
-    await reader.send('继续')
+    await reader.send('@所有人 继续')
     await reader.jumpTo(chapters[2]!.id)
     expect((await messagesOf(db, first))[0]!.sendState).toBeUndefined()
     queue.finish(first, { ok: false, error: { kind: 'network' } }) // 原来那一章的请求后来失败了，也不管
