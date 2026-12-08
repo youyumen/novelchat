@@ -5,23 +5,35 @@ import { chapterTimes, formatChatTime, formatListTime, HOUR, MINUTE } from '../.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime()
 
 describe('chapterTimes', () => {
-  const imported = at(2026, 12, 4, 21, 30) + 25_000 // 带秒数
-  const times = chapterTimes(imported, 12345, 50)
+  const latest = at(2026, 12, 8, 15, 0) + 25_000 // 带秒数
+  const sent1 = at(2026, 12, 8, 9, 12) + 7_000
+  const sent3 = at(2026, 12, 8, 14, 40) + 3_000
 
-  it('同一本书每次都一样；换了 seed 就不一样', () => {
-    expect(chapterTimes(imported, 12345, 50)).toEqual(times)
-    expect(chapterTimes(imported, 54321, 50)).not.toEqual(times)
+  it('记了发进群时间的章节就用它（真实时间，不取整）', () => {
+    expect(chapterTimes([{ index: 1, sentAt: sent1 }, { index: 3, sentAt: sent3 }], latest, 7)).toEqual([sent1, sent3])
   })
 
-  it('最后一章离导入时间最近，往前每章间隔 1 到 3 小时，都是整分钟', () => {
-    const gaps = [...times.slice(1), at(2026, 12, 4, 21, 30)].map((t, i) => t - times[i]!)
-    expect(gaps.every((g) => g >= HOUR && g < 3 * HOUR)).toBe(true)
+  it('没记的（1.0.8 以前进群的）从下面一章往前倒推 1 到 3 小时，整分钟；每次一样，换 seed 不一样', () => {
+    const old = Array.from({ length: 50 }, (_, index) => ({ index }))
+    const times = chapterTimes([...old, { index: 50, sentAt: sent3 }], latest, 12345)
+    const gaps = times.slice(1).map((t, i) => t - times[i]!)
+    expect(gaps.every((g) => g >= HOUR && g < 3 * HOUR + MINUTE)).toBe(true)
     expect(new Set(gaps).size).toBeGreaterThan(10) // 间隔不是都一样
-    expect(times.every((t) => t % MINUTE === 0)).toBe(true)
+    expect(times.slice(0, 50).every((t) => t % MINUTE === 0)).toBe(true)
+    expect(chapterTimes([...old, { index: 50, sentAt: sent3 }], latest, 12345)).toEqual(times)
+    expect(chapterTimes([...old, { index: 50, sentAt: sent3 }], latest, 54321)).not.toEqual(times)
+  })
+
+  it('最后一章没记就是 latest；中间夹着记了的，从它往前推', () => {
+    const times = chapterTimes([{ index: 0 }, { index: 1, sentAt: sent1 }, { index: 2 }], latest, 7)
+    expect(times[2]).toBe(latest)
+    expect(times[1]).toBe(sent1)
+    expect(sent1 - times[0]!).toBeGreaterThanOrEqual(HOUR)
+    expect(sent1 - times[0]!).toBeLessThan(3 * HOUR + MINUTE)
   })
 
   it('一章都没有时是空的', () => {
-    expect(chapterTimes(imported, 1, 0)).toEqual([])
+    expect(chapterTimes([], latest, 1)).toEqual([])
   })
 })
 

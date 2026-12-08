@@ -1,3 +1,4 @@
+import { chapterTimes } from '../core/read/fakeTime'
 import { gapTimes, isSceneBreak } from '../core/read/sceneBreak'
 import type { ChapterRow, MessageRow, ReadPosition } from '../db/schema'
 import { readyBatchCount, SEQ_STRIDE } from './commit'
@@ -16,7 +17,7 @@ export type TimelineItem =
 export const isByYou = (m: Pick<MessageRow, 'kind'>): boolean => m.kind === 'mine' || m.kind === 'rename'
 
 /** 旁白里换场景的分隔行（设计文档第 5 节） */
-const isGap = (m: MessageRow): boolean => m.kind === 'narration' && isSceneBreak(m.text)
+export const isGap = (m: MessageRow): boolean => m.kind === 'narration' && isSceneBreak(m.text)
 
 /**
  * 一章里现在能发的条数（设计文档 6.5、6.6）：从第 0 批起连着存好的几批的消息，加上你发的消息和改群名的灰字。
@@ -43,28 +44,35 @@ export function visibleChapters(chapters: ChapterRow[], activeIndex: number): Ch
 /**
  * 聊天记录（设计文档第 5 节"显示时计算"）：每章开头一个分隔条，然后是这一章已经发出的消息；
  * 每个人物在显示的消息里最早一条之前，加一条进群提示（旁白、某人、你自己没有）；
- * 旁白里换场景的行换成时间（gapTimes，种子是 seed + 章节 index × 1000）。
- * chapters：要显示的章节（visibleChapters 的结果）；messagesOf：一章的全部消息，按 seq、sub 排好；times：每章的假时间，按 index 取；
- * seed：这本书的 fakeTimeSeed
+ * 旁白里换场景的行换成时间。
+ * 时间都是发进群的真实时间：分隔条是这一章的 sentAt，换场景的行是它自己的 sentAt。1.0.8 以前发的没记，就估一个：
+ * 章节见 chapterTimes；换场景的行见 gapTimes（种子是 seed + 章节 index × 1000），不晚于下面一章的时间、最后一章不晚于 latest。
+ * 跳过章会让时间倒着走：比上面早的时间写成上面那个时间，从上往下不倒退。
+ * chapters：要显示的章节（visibleChapters 的结果）；messagesOf：一章的全部消息，按 seq、sub 排好；
+ * latest：最后一章没记时间时用它（这本书打开的时间）；seed：这本书的 fakeTimeSeed
  */
 export function buildTimeline(
   chapters: ChapterRow[],
   messagesOf: (chapterId: string) => MessageRow[],
-  times: number[],
   narratorId: string,
+  latest: number,
   seed = 0,
 ): TimelineItem[] {
   const items: TimelineItem[] = []
   const joined = new Set<string>()
-  for (const chapter of chapters) {
-    const time = times[chapter.index] ?? 0
-    items.push({ type: 'divider', chapterId: chapter.id, title: chapter.title, time })
+  const times = chapterTimes(chapters, latest, seed)
+  let shownTime = -Infinity
+  const notBefore = (time: number) => (shownTime = Math.max(shownTime, time))
+  chapters.forEach((chapter, i) => {
+    const time = times[i]!
+    items.push({ type: 'divider', chapterId: chapter.id, title: chapter.title, time: notBefore(time) })
     const sent = messagesOf(chapter.id).slice(0, chapter.sentCount)
-    const gaps = gapTimes(time, times[chapter.index + 1], sent.filter(isGap).length, seed + chapter.index * 1000)
+    const guesses = gapTimes(time, times[i + 1] ?? latest, sent.filter(isGap).length, seed + chapter.index * 1000)
     let gapAt = 0
     for (const message of sent) {
       if (isGap(message)) {
-        items.push({ type: 'gap', message, time: gaps[gapAt++]! })
+        const guess = guesses[gapAt++]!
+        items.push({ type: 'gap', message, time: notBefore(message.sentAt ?? guess) })
         continue
       }
       const who = isByYou(message) ? null : message.speakerId
@@ -74,7 +82,7 @@ export function buildTimeline(
       }
       items.push({ type: 'message', message })
     }
-  }
+  })
   return items
 }
 

@@ -10,16 +10,19 @@ export function pseudoRandom(seed: number, i: number): number {
 }
 
 /**
- * 每章分隔条上的假时间（设计文档第 5 节），按章节 index 排。
- * 从导入时间往前倒推：最后一章在导入时间前 1 到 3 小时，再往前每章间隔 1 到 3 小时（伪随机，整分钟）。
- * 同一本书每次算出来都一样。
+ * 每章分隔条上的时间（设计文档第 5 节），和 chapters 一一对应：这一章第一条消息发进群的真实时间 sentAt。
+ * 没记 sentAt 的章节（1.0.8 以前进群的）：从下面一章的时间往前倒推 1 到 3 小时（伪随机，整分钟，按 seed 和章节 index）；
+ * 下面没有章节了就是 latest。同样的参数每次一样。
+ * chapters：要显示的章节，按 index 排好
  */
-export function chapterTimes(importedAt: number, seed: number, count: number): number[] {
-  const times: number[] = new Array<number>(count)
-  let t = Math.floor(importedAt / MINUTE) * MINUTE
-  for (let i = count - 1; i >= 0; i--) {
-    t -= HOUR + Math.floor(pseudoRandom(seed, i) * 120) * MINUTE
-    times[i] = t
+export function chapterTimes(chapters: readonly { index: number; sentAt?: number }[], latest: number, seed: number): number[] {
+  const times = new Array<number>(chapters.length)
+  let next = latest
+  for (let i = chapters.length - 1; i >= 0; i--) {
+    const { index, sentAt } = chapters[i]!
+    if (sentAt !== undefined) next = sentAt
+    else if (i < chapters.length - 1) next = Math.floor(next / MINUTE) * MINUTE - HOUR - Math.floor(pseudoRandom(seed, index) * 120) * MINUTE
+    times[i] = next
   }
   return times
 }

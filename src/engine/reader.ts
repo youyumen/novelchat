@@ -1,4 +1,3 @@
-import { chapterTimes } from '../core/read/fakeTime'
 import { bookmarkText, parseInput } from '../core/read/input'
 import { sendDelay, shiftSpeed, type SendSpeed } from '../core/read/speed'
 import { chaptersOf, latestBookId, messagesOf } from '../db/queries'
@@ -13,6 +12,7 @@ import {
   findPosition,
   fullySent,
   isByYou,
+  isGap,
   positionOf,
   readyCount,
   unreadBelow,
@@ -133,6 +133,11 @@ export class Reader {
     this.speedNow = (await getSettings(db)).sendSpeed
     this.rushChapterId = null
     for (const c of this.chapters) if (c.sentCount > 0 || c.id === book.activeChapterId) await this.loadMessages(c.id)
+    const active = this.activeChapter()
+    if (active && active.sentCount > 0 && active.sentAt === undefined) {
+      active.sentAt = book.lastReadAt // 1.0.8 以前进群、没记时间：当成上次打开这本书的时候，以后就不变了
+      await db.chapters.update(active.id, { sentAt: active.sentAt })
+    }
     book.lastReadAt = clock.now()
     await db.books.update(bookId, { lastReadAt: book.lastReadAt })
     queue.setBook(bookId)
@@ -169,8 +174,8 @@ export class Reader {
     const active = this.activeChapter()
     if (!book || !active) return []
     const narrator = this.characters.find((c) => c.isNarrator)
-    const times = chapterTimes(book.importedAt, book.fakeTimeSeed, this.chapters.length)
-    return buildTimeline(visibleChapters(this.chapters, active.index), (id) => this.messages.get(id) ?? [], times, narrator?.id ?? '', book.fakeTimeSeed)
+    const chapters = visibleChapters(this.chapters, active.index)
+    return buildTimeline(chapters, (id) => this.messages.get(id) ?? [], narrator?.id ?? '', book.lastReadAt, book.fakeTimeSeed)
   }
 
   /** 群成员（九宫格）：旁白和你读到过的人物，不含你自己；群人数是它的长度 + 1 */
@@ -381,14 +386,25 @@ export class Reader {
     this.schedule()
   }
 
-  /** 发到第 count 条为止（不超过能发的）。发出了别人的消息，你前面消息的转圈、感叹号就去掉 */
+  /**
+   * 发到第 count 条为止（不超过能发的）。发出了别人的消息，你前面消息的转圈、感叹号就去掉。
+   * 记下发进群的时间：这一章的第一条记在章节上，换场景的行记在它自己上
+   */
   private async sendUpTo(chapter: ChapterRow, count: number): Promise<void> {
+    const { db, clock } = this.deps
     const messages = this.messages.get(chapter.id)!
     const target = Math.min(count, readyCount(chapter, messages))
     if (target <= chapter.sentCount) return
     const sent = messages.slice(chapter.sentCount, target)
+    const now = clock.now()
+    const first = chapter.sentCount === 0
     chapter.sentCount = target
-    await this.deps.db.chapters.update(chapter.id, { sentCount: target })
+    if (first) chapter.sentAt = now
+    await db.chapters.update(chapter.id, first ? { sentCount: target, sentAt: now } : { sentCount: target })
+    for (const m of sent.filter(isGap)) {
+      m.sentAt = now
+      await db.messages.update(m.id, { sentAt: now })
+    }
     if (sent.some((m) => !isByYou(m))) {
       for (const m of messages.slice(0, target)) if (m.sendState !== undefined) await this.setSendState(m, undefined)
     }
@@ -467,20 +483,23 @@ export class Reader {
    * kind 是 rename 时是改群名的灰字：同一个事务里把书的群名改成 text
    */
   private async addMine(chapter: ChapterRow, text: string, kind: 'mine' | 'rename' = 'mine'): Promise<MessageRow> {
-    const { db } = this.deps
+    const { db, clock } = this.deps
     const messages = this.messages.get(chapter.id)!
     const seq = messages[chapter.sentCount - 1]?.seq ?? -1
     const sub = Math.max(0, ...messages.filter((m) => m.seq === seq).map((m) => m.sub)) + 1
     const row = { bookId: chapter.bookId, chapterId: chapter.id, seq, sub, unitIds: [], kind, text, speakerId: null }
+    const first = chapter.sentCount === 0 // 跳到没进群的章节：书签是这一章的第一条
+    const now = clock.now()
     const id = await db.transaction('rw', [db.messages, db.chapters, db.books], async () => {
       const added = await db.messages.add(row)
-      await db.chapters.update(chapter.id, { sentCount: chapter.sentCount + 1 })
+      await db.chapters.update(chapter.id, first ? { sentCount: 1, sentAt: now } : { sentCount: chapter.sentCount + 1 })
       if (kind === 'rename') await db.books.update(chapter.bookId, { groupName: text })
       return added
     })
     const message: MessageRow = { ...row, id }
     messages.splice(chapter.sentCount, 0, message)
     chapter.sentCount += 1
+    if (first) chapter.sentAt = now
     return message
   }
 

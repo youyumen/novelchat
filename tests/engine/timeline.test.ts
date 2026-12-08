@@ -81,29 +81,47 @@ describe('buildTimeline', () => {
       c0: [msg('c0', 0), msg('c0', 1, { kind: 'dialogue', speakerId: 'p1', text: '林晚说' }), mine('c0', 1), msg('c0', 2, { speakerId: null, text: '某人说' })],
       c2: [msg('c2', 0, { kind: 'action', speakerId: 'p1', text: '林晚笑' }), msg('c2', 1, { kind: 'dialogue', speakerId: 'p2', text: '陈默说' }), msg('c2', 2, { speakerId: 'p3', text: '没发' })],
     }
-    const items = buildTimeline([chapter(0, 4), chapter(2, 2)], (id) => lists[id] ?? [], [100, 200, 300], 'n')
+    const items = buildTimeline([chapter(0, 4, { sentAt: 100 }), chapter(2, 2, { sentAt: 300 })], (id) => lists[id] ?? [], 'n', 999)
     expect(texts(items)).toEqual(['分隔:c0', 'c0-0', '进群:p1', '林晚说', '感言', '某人说', '分隔:c2', '林晚笑', '进群:p2', '陈默说'])
     expect(items[0]).toEqual({ type: 'divider', chapterId: 'c0', title: '第0章', time: 100 })
     expect(items[6]).toMatchObject({ type: 'divider', time: 300 })
   })
 
-  it('旁白里只有符号的行换成换场景的时间：在这一章和下一章的时间中间；人物说的"……"照样是消息', () => {
-    const MIN = 60_000
-    const lists: Record<string, MessageRow[]> = {
-      c0: [msg('c0', 0), msg('c0', 1, { text: '★　★　★' }), msg('c0', 2, { kind: 'dialogue', speakerId: 'p1', text: '……' }), msg('c0', 3, { text: '***' })],
-    }
-    const times = [1000 * MIN, 1200 * MIN]
-    const items = buildTimeline([chapter(0, 4)], (id) => lists[id] ?? [], times, 'n', 42)
+  const MIN = 60_000
+  const scenes = (): Record<string, MessageRow[]> => ({
+    c0: [msg('c0', 0), msg('c0', 1, { text: '★　★　★' }), msg('c0', 2, { kind: 'dialogue', speakerId: 'p1', text: '……' }), msg('c0', 3, { text: '***' })],
+  })
+  const gapsOf = (items: TimelineItem[]) => items.flatMap((i) => (i.type === 'gap' ? [i] : []))
+
+  it('旁白里只有符号的行换成时间：它发进群的时间；人物说的"……"照样是消息', () => {
+    const lists = scenes()
+    lists.c0![1]!.sentAt = 1003 * MIN
+    lists.c0![3]!.sentAt = 1017 * MIN
+    const items = buildTimeline([chapter(0, 4, { sentAt: 1000 * MIN })], (id) => lists[id] ?? [], 'n', 1100 * MIN, 42)
     expect(items.map((i) => i.type)).toEqual(['divider', 'message', 'gap', 'join', 'message', 'gap'])
-    const gaps = items.flatMap((i) => (i.type === 'gap' ? [i] : []))
-    expect(gaps.map((g) => g.message.text)).toEqual(['★　★　★', '***'])
-    expect(gaps[0]!.time).toBeGreaterThan(times[0]!)
+    expect(gapsOf(items).map((g) => [g.message.text, g.time])).toEqual([['★　★　★', 1003 * MIN], ['***', 1017 * MIN]])
+  })
+
+  it('没记时间的换场景行（1.0.8 以前发的）估一个：在这一章和下一章的时间中间，最后一章不晚于 latest；每次一样', () => {
+    const lists = scenes()
+    const twoChapters = [chapter(0, 4, { sentAt: 1000 * MIN }), chapter(1, 0, { sentAt: 1200 * MIN })]
+    const gaps = gapsOf(buildTimeline(twoChapters, (id) => lists[id] ?? [], 'n', 5000 * MIN, 42))
+    expect(gaps[0]!.time).toBeGreaterThan(1000 * MIN)
     expect(gaps[1]!.time).toBeGreaterThan(gaps[0]!.time)
-    expect(gaps[1]!.time).toBeLessThan(times[1]!)
-    // 同样的种子每次一样；换种子时间不一样
-    expect(buildTimeline([chapter(0, 4)], (id) => lists[id] ?? [], times, 'n', 42)).toEqual(items)
-    const other = buildTimeline([chapter(0, 4)], (id) => lists[id] ?? [], times, 'n', 43)
-    expect(other.flatMap((i) => (i.type === 'gap' ? [i.time] : []))).not.toEqual(gaps.map((g) => g.time))
+    expect(gaps[1]!.time).toBeLessThan(1200 * MIN)
+    expect(gapsOf(buildTimeline(twoChapters, (id) => lists[id] ?? [], 'n', 5000 * MIN, 42))).toEqual(gaps)
+    const other = gapsOf(buildTimeline(twoChapters, (id) => lists[id] ?? [], 'n', 5000 * MIN, 43))
+    expect(other.map((g) => g.time)).not.toEqual(gaps.map((g) => g.time))
+    // 只有这一章：不晚于 latest 前 1 分钟
+    const last = gapsOf(buildTimeline([chapter(0, 4, { sentAt: 1000 * MIN })], (id) => lists[id] ?? [], 'n', 1005 * MIN, 42))
+    expect(last.every((g) => g.time <= 1004 * MIN)).toBe(true)
+  })
+
+  it('跳过章、时间倒着走时，比上面早的写成上面那个时间', () => {
+    const lists = { c0: [msg('c0', 0)], c1: [msg('c1', 0), msg('c1', 1, { text: '……', sentAt: 400 })], c2: [msg('c2', 0)] }
+    const chapters = [chapter(0, 1, { sentAt: 500 }), chapter(1, 2, { sentAt: 300 }), chapter(2, 1, { sentAt: 900 })]
+    const items = buildTimeline(chapters, (id) => lists[id as keyof typeof lists] ?? [], 'n', 999)
+    expect(items.flatMap((i) => (i.type === 'divider' || i.type === 'gap' ? [i.time] : []))).toEqual([500, 500, 500, 900])
   })
 })
 

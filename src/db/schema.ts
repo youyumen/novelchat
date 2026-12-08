@@ -46,6 +46,8 @@ export interface ChapterRow {
   failReason?: AiErrorKind
   /** 已经发进群里的条数；0 = 还没进群（计划 3 用） */
   sentCount: number
+  /** 第一条消息发进群的时间，分隔条显示它；1.0.8 以前进群的章节没有 */
+  sentAt?: number
   /** 有一批是按原文发的 */
   rawFallback: boolean
 }
@@ -85,6 +87,8 @@ export interface MessageRow {
   targetId?: string
   /** "继续"和跳章的 @ 消息：转圈 / 红色感叹号 */
   sendState?: 'sending' | 'failed'
+  /** 换场景的行发进群的时间，显示成它的时间；别的消息、1.0.8 以前发的没有 */
+  sentAt?: number
 }
 
 export type { SendSpeed }
