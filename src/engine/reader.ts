@@ -1,4 +1,4 @@
-import { bookmarkText, parseInput, PAUSE_REPLY } from '../core/read/input'
+import { bookmarkText, JUMP_EMPTY_REPLY, jumpMissingReply, parseInput, PAUSE_REPLY } from '../core/read/input'
 import { DEFAULT_SPEED, INSTANT, sendDelay, shiftSpeed, speedReply, type SendSpeed } from '../core/read/speed'
 import { chaptersOf, latestBookId, messagesOf } from '../db/queries'
 import type { BookRow, ChapterRow, CharacterRow, MessageRow, NovelDb } from '../db/schema'
@@ -258,33 +258,40 @@ export class Reader {
   }
 
   /**
-   * 你在群里发消息（设计文档 6.6、6.8）：指令"继续""快点""慢点""停""停下"，其他都是感言。只有空白的不发。
-   * 快点、慢点、停后面小助手回一句；停着的时候"继续"只是恢复，没停的时候是"现在就要"
+   * 你在群里发消息（设计文档 6.6–6.8）：带"@所有人"的继续、快点、慢点、停、停下、跳第几章是指令，其他都是感言。只有空白的不发。
+   * 快点、慢点、停后面小助手回一句；停着的时候"继续"只是恢复，没停的时候是"现在就要"。
+   * 返回跳到的章节 id（群聊页滚到那一章）；没跳章是 null
    */
-  send(text: string): Promise<void> {
+  async send(text: string): Promise<string | null> {
     const input = parseInput(text)
-    if (input === null) return Promise.resolve()
-    return this.enqueue(async () => {
+    if (input === null) return null
+    let jumped: string | null = null
+    await this.enqueue(async () => {
       const chapter = this.activeChapter()
       if (!chapter) return
-      const mine = await this.addMine(chapter, text)
-      if (input === 'faster' || input === 'slower') {
-        const step = input === 'faster' ? 1 : -1
-        const before = this.speedNow
-        this.speedNow = shiftSpeed(before, step)
-        await saveSendSpeed(this.deps.db, this.speedNow)
-        await this.addReply(chapter, speedReply(before, this.speedNow, step))
-        this.clearTimer() // 正在等的这一条按新速度重新等
-      } else if (input === 'pause') {
-        await this.setPaused(true)
-        await this.addReply(chapter, PAUSE_REPLY)
-      } else if (input === 'continue') {
-        if (this.paused) await this.setPaused(false)
-        else await this.rush(chapter, mine)
+      if (typeof input === 'object') {
+        jumped = await this.typedJump(chapter, text, input.jump)
+      } else {
+        const mine = await this.addMine(chapter, text)
+        if (input === 'faster' || input === 'slower') {
+          const step = input === 'faster' ? 1 : -1
+          const before = this.speedNow
+          this.speedNow = shiftSpeed(before, step)
+          await saveSendSpeed(this.deps.db, this.speedNow)
+          await this.addReply(chapter, speedReply(before, this.speedNow, step))
+          this.clearTimer() // 正在等的这一条按新速度重新等
+        } else if (input === 'pause') {
+          await this.setPaused(true)
+          await this.addReply(chapter, PAUSE_REPLY)
+        } else if (input === 'continue') {
+          if (this.paused) await this.setPaused(false)
+          else await this.rush(chapter, mine)
+        }
       }
       this.emit()
       this.schedule()
     })
+    return jumped
   }
 
   /**
@@ -321,8 +328,7 @@ export class Reader {
 
   /**
    * 跳章（设计文档 6.7）：点章节列表里的一章。
-   * - 已经进群、整章发完、没排在正在发的那一章后面：不用改，界面直接滚过去。
-   * - 已经进群，但没发完或者排在后面：从这一章往后第一个没发完的章节接着发。
+   * - 已经进群：见 jumpInGroup。
    * - 还没进群：你发一条书签"@所有人 从第N章开始"，从这一章开始生成，生成好的马上全部发出来。
    */
   jumpTo(chapterId: string): Promise<void> {
@@ -331,18 +337,10 @@ export class Reader {
       const active = this.activeChapter()
       if (!target || !active) return
       if (target.sentCount > 0) {
-        if (target.index <= active.index && (await this.isFullySent(target))) return
-        const next = await this.firstUnsentFrom(target.index)
-        if (next && next !== active) {
-          await this.setActive(next)
-          await this.followJump(target)
-        }
+        await this.jumpInGroup(target, active)
         return
       }
-      await this.setActive(target)
-      await this.followJump(target)
-      const bookmark = await this.addMine(target, bookmarkText(target.title))
-      await this.rush(target, bookmark)
+      await this.jumpOutside(target, bookmarkText(target.title))
       this.emit()
       this.schedule()
     })
@@ -477,6 +475,50 @@ export class Reader {
 
   private async isFullySent(chapter: ChapterRow): Promise<boolean> {
     return chapter.status === 'done' && fullySent(chapter, await this.loadMessages(chapter.id))
+  }
+
+  /**
+   * 打字跳章（设计文档 6.7）：第 n 章是章节列表里第 n 个，"开头"不算。
+   * 没填数字（n 是 null）、没有这一章：你这条当感言，小助手回一句，不跳。
+   * 还没进群：你这条就是书签（jumpOutside）；已经进群：你这条照常发在最底，再照章节列表的规则换章（jumpInGroup）。
+   * 返回跳到的章节 id；没跳是 null
+   */
+  private async typedJump(active: ChapterRow, text: string, n: number | null): Promise<string | null> {
+    const numbered = this.chapters.filter((c) => !c.isPreface)
+    const target = n === null ? undefined : numbered[n - 1]
+    if (!target) {
+      await this.addMine(active, text)
+      await this.addReply(active, n === null ? JUMP_EMPTY_REPLY : jumpMissingReply(n, numbered.length))
+      return null
+    }
+    if (target.sentCount === 0) {
+      await this.jumpOutside(target, text)
+    } else {
+      await this.addMine(active, text)
+      await this.jumpInGroup(target, active)
+    }
+    return target.id
+  }
+
+  /**
+   * 跳到已经进群的章节：整章发完、没排在正在发的那一章后面，不用改（界面直接滚过去）；
+   * 不然从这一章往后第一个没发完的章节接着发
+   */
+  private async jumpInGroup(target: ChapterRow, active: ChapterRow): Promise<void> {
+    if (target.index <= active.index && (await this.isFullySent(target))) return
+    const next = await this.firstUnsentFrom(target.index)
+    if (next && next !== active) {
+      await this.setActive(next)
+      await this.followJump(target)
+    }
+  }
+
+  /** 跳到还没进群的章节：bookmark 是书签消息，放在这一章最前面；从这一章开始生成，生成好的马上全部发出来 */
+  private async jumpOutside(target: ChapterRow, bookmark: string): Promise<void> {
+    await this.setActive(target)
+    await this.followJump(target)
+    const mine = await this.addMine(target, bookmark)
+    await this.rush(target, mine)
   }
 
   /** 跳回前面以后，读到的那一章排在正在发的这一章后面、不显示了：阅读位置跟到跳去的那一章开头 */
