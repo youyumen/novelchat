@@ -27,7 +27,7 @@ export function makeReading(reader: Reader) {
   /** 发消息的速度档位（"选择指令"的灰字用） */
   const speed = shallowRef<SendSpeed>(reader.speed)
   /** 这本书停着没有（"选择指令"的灰字用） */
-  const paused = shallowRef(false)
+  const paused = shallowRef(reader.paused)
   /** 跳章以后，群聊页要把这一章的分隔条滚到顶上 */
   let scrollTarget: string | null = null
 

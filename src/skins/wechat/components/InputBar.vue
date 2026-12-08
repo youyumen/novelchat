@@ -21,10 +21,13 @@ function grow(): void {
   el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`
 }
 
-function onInput(): void {
+function onInput(e: Event): void {
   grow()
   if (hasText.value) emit('typing', true)
-  if (text.value === '@') emit('at')
+  // 输入法正在拼字时 v-model 还没更新（text 还是"@"），不算；粘贴进来的"@"也不算
+  const composing = (e.target as { composing?: boolean }).composing === true
+  const pasted = (e as InputEvent).inputType === 'insertFromPaste'
+  if (!composing && !pasted && text.value === '@') emit('at')
 }
 
 /**

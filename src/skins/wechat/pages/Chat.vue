@@ -79,6 +79,9 @@ const measure = (el: unknown) => {
   if (el instanceof Element) virtualizer.value.measureElement(el)
 }
 
+/** 这一章的分隔条是第几项；没有是 -1 */
+const indexOfDivider = (chapterId: string | null): number =>
+  chapterId === null ? -1 : items.value.findIndex((i) => i.type === 'divider' && i.chapterId === chapterId)
 /** 包含这条消息的那一项（消息或者换场景的时间） */
 const indexOfMessage = (id: number | null): number =>
   id === null ? -1 : items.value.findIndex((i) => (i.type === 'message' || i.type === 'gap') && i.message.id === id)
@@ -118,7 +121,7 @@ watch(
     initialized.value = true
     await nextTick()
     const target = reading.takeScrollTarget()
-    const divider = target === null ? -1 : items.value.findIndex((i) => i.type === 'divider' && i.chapterId === target)
+    const divider = indexOfDivider(target)
     const at = indexOfMessage(reading.positionId)
     if (divider >= 0) scrollToEnd(divider, 'start')
     else if (at >= 0) scrollToEnd(at)
@@ -176,7 +179,7 @@ async function send(text: string): Promise<void> {
   const jumped = await reading.send(text)
   await nextTick()
   // 打字跳章：那一章的分隔条贴着顶上（和章节列表跳章一样）；别的消息滚到最底
-  const divider = jumped === null ? -1 : items.value.findIndex((i) => i.type === 'divider' && i.chapterId === jumped)
+  const divider = indexOfDivider(jumped)
   if (divider >= 0) scrollToEnd(divider, 'start')
   else scrollToEnd(items.value.length - 1)
 }
