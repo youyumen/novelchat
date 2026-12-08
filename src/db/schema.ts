@@ -20,6 +20,8 @@ export interface BookRow {
   readPosition: ReadPosition | null
   /** 正在发的那一章；排在它后面的章节先不显示（设计文档 6.7） */
   activeChapterId: string
+  /** 发“停”或者拍一拍停着（设计文档 6.6）；没有就是没停 */
+  paused?: true
   /** 聊天列表的时间和排序 */
   lastReadAt: number
   importedAt: number
@@ -64,8 +66,11 @@ export interface CharacterRow {
   seen: boolean
 }
 
-/** mine：你发的消息；rename：你改群名的灰字（text 是新名字，计划 8） */
-export type MessageKind = 'narration' | 'dialogue' | 'action' | 'mine' | 'pat' | 'rename'
+/**
+ * mine：你发的消息；rename：你改群名的灰字（text 是新名字，计划 8）；
+ * pat：拍一拍的灰字（text 是拍的人当时显示的名字，拍自己是空的）；reply：小助手回你的指令（speakerId 是旁白）
+ */
+export type MessageKind = 'narration' | 'dialogue' | 'action' | 'mine' | 'pat' | 'rename' | 'reply'
 
 export interface MessageRow {
   /** 自动编号 */
@@ -83,7 +88,7 @@ export interface MessageRow {
   action?: string
   /** null = 某人 */
   speakerId: string | null
-  /** pat：拍的是谁（第二版） */
+  /** pat：拍的是谁：人物 id；你自己是 'me'；某人没有 */
   targetId?: string
   /** "继续"和跳章的 @ 消息：转圈 / 红色感叹号 */
   sendState?: 'sending' | 'failed'
@@ -120,6 +125,7 @@ export interface SettingsRow {
   cards: CardRow[]
   /** 正在用的卡；一张卡都没有时是 null */
   activeCardId: string | null
+  /** 消息速度的档位（core/read/speed.ts）；2026-12-08 以前存的是 'slow' | 'normal' | 'fast' | 'instant'，读出时换成档位 */
   sendSpeed: SendSpeed
   /** 一共用了多少 token */
   usageTokens: number

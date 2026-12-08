@@ -35,7 +35,7 @@ describe('数据库第 2 版：用量表（计划 7）', () => {
 
     const db = new NovelDb(name)
     expect(await db.books.get('b1')).toMatchObject({ title: '书' })
-    expect(await getSettings(db)).toMatchObject({ sendSpeed: 'fast', usageTokens: 99 })
+    expect(await getSettings(db)).toMatchObject({ sendSpeed: 10, usageTokens: 99 })
     expect(await db.usage.count()).toBe(0)
   })
 

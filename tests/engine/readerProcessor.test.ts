@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatResult } from '../../src/core/ai/chat'
 import { chaptersOf, messagesOf } from '../../src/db/queries'
+import { INSTANT } from '../../src/core/read/speed'
 import { saveSendSpeed } from '../../src/db/settings'
 import { importBook } from '../../src/engine/books'
 import { Processor } from '../../src/engine/processor'
@@ -25,7 +26,7 @@ async function together(reply: (messages: Parameters<typeof plainReply>[0]) => C
 describe('Reader 和预处理队列一起', () => {
   it('打开就开始处理，存好一批就发出来', async () => {
     const { db, bookId, reader, idle } = await together((m) => okReply(plainReply(m)))
-    await saveSendSpeed(db, 'instant')
+    await saveSendSpeed(db, INSTANT)
     await reader.open(bookId)
     await idle()
     expect(shown(reader)).toEqual(['【第一章 夜】', '正文一。', '【第二章 雨】', '正文二。', '【第三章 晴】', '正文三。'])

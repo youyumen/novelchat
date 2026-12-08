@@ -1,5 +1,5 @@
-import { bookmarkText, parseInput } from '../core/read/input'
-import { sendDelay, shiftSpeed, type SendSpeed } from '../core/read/speed'
+import { bookmarkText, parseInput, PAUSE_REPLY } from '../core/read/input'
+import { DEFAULT_SPEED, INSTANT, sendDelay, shiftSpeed, speedReply, type SendSpeed } from '../core/read/speed'
 import { chaptersOf, latestBookId, messagesOf } from '../db/queries'
 import type { BookRow, ChapterRow, CharacterRow, MessageRow, NovelDb } from '../db/schema'
 import { getSettings, saveSendSpeed } from '../db/settings'
@@ -8,7 +8,6 @@ import { loadCharacters } from './commit'
 import type { Processor } from './processor'
 import {
   buildTimeline,
-  charsOf,
   findPosition,
   fullySent,
   isByYou,
@@ -21,7 +20,7 @@ import {
 } from './timeline'
 
 /** Reader 用到的预处理队列的那几个方法（测试里换成假的） */
-export type ReaderQueue = Pick<Processor, 'setBook' | 'request' | 'refresh' | 'onChange'>
+export type ReaderQueue = Pick<Processor, 'setBook' | 'request' | 'refresh' | 'nudge' | 'onChange'>
 
 export interface ReaderDeps {
   db: NovelDb
@@ -51,7 +50,9 @@ export class Reader {
   /** 读进内存的章节的全部消息，按 seq、sub 排好 */
   private messages = new Map<string, MessageRow[]>()
   private characters: CharacterRow[] = []
-  private speedNow: SendSpeed = 'normal'
+  private speedNow: SendSpeed = DEFAULT_SPEED
+  /** 你在打字（输入框点开着、发出去之前）：先不按速度发（设计文档 6.6）；不存 */
+  private typing = false
   /** 你发了"继续"、或者跳过来的章节：生成好的马上全部发出来，不按速度等 */
   private rushChapterId: string | null = null
   /** 在等着发的那一条，和取消定时的函数 */
@@ -86,9 +87,14 @@ export class Reader {
     return book ? { name: book.fileName, size: book.fileSize, importedAt: book.importedAt } : null
   }
 
-  /** 消息速度（所有书共用） */
+  /** 消息速度的档位（所有书共用） */
   get speed(): SendSpeed {
     return this.speedNow
+  }
+
+  /** 打开着的书是不是停着（发了"停"或者拍一拍，设计文档 6.6） */
+  get paused(): boolean {
+    return this.book?.paused === true
   }
 
   /** 显示的内容变了就通知（界面用来刷新）；返回取消订阅的函数 */
@@ -132,6 +138,7 @@ export class Reader {
     this.characters = await loadCharacters(db, bookId)
     this.speedNow = (await getSettings(db)).sendSpeed
     this.rushChapterId = null
+    this.typing = false
     for (const c of this.chapters) if (c.sentCount > 0 || c.id === book.activeChapterId) await this.loadMessages(c.id)
     const active = this.activeChapter()
     if (active && active.sentCount > 0 && active.sentAt === undefined) {
@@ -156,6 +163,7 @@ export class Reader {
       this.messages = new Map()
       this.characters = []
       this.rushChapterId = null
+      this.typing = false
       this.deps.queue.setBook(null)
       this.emit()
     })
@@ -166,6 +174,16 @@ export class Reader {
     this.foreground = on
     if (on) this.schedule()
     else this.clearTimer()
+  }
+
+  /**
+   * 你在打字（设计文档 6.6）：点开输入框、打字时 on，发出去、输入框收起时 off。
+   * 打字时不按速度发；结束后下一条从头等（和回到前台一样）
+   */
+  setTyping(on: boolean): void {
+    if (this.typing === on) return
+    this.typing = on
+    this.schedule()
   }
 
   /** 聊天记录里显示的东西，按顺序 */
@@ -209,7 +227,7 @@ export class Reader {
     return unreadBelow(this.timeline(), this.positionMessageId())
   }
 
-  /** 记下读到的那条消息（屏幕上最后一条完整显示的） */
+  /** 记下读到的那条消息（屏幕上最后一条完整显示的）；读进了新的一章，预处理范围跟着往后挪（设计文档 6.5） */
   savePosition(messageId: number): Promise<void> {
     return this.enqueue(async () => {
       const book = this.book
@@ -217,8 +235,10 @@ export class Reader {
       if (!book || !found) return
       const position = positionOf(found.message, found.sent)
       if (book.readPosition?.chapterId === position.chapterId && book.readPosition.unitId === position.unitId) return
+      const newChapter = book.readPosition?.chapterId !== position.chapterId
       book.readPosition = position
       await this.deps.db.books.update(book.id, { readPosition: position })
+      if (newChapter) this.deps.queue.nudge()
       this.emit()
     })
   }
@@ -237,7 +257,10 @@ export class Reader {
     })
   }
 
-  /** 你在群里发消息（设计文档 6.8）：指令"继续""快点""慢点"，其他都是感言。只有空白的不发 */
+  /**
+   * 你在群里发消息（设计文档 6.6、6.8）：指令"继续""快点""慢点""停""停下"，其他都是感言。只有空白的不发。
+   * 快点、慢点、停后面小助手回一句；停着的时候"继续"只是恢复，没停的时候是"现在就要"
+   */
   send(text: string): Promise<void> {
     const input = parseInput(text)
     if (input === null) return Promise.resolve()
@@ -246,15 +269,37 @@ export class Reader {
       if (!chapter) return
       const mine = await this.addMine(chapter, text)
       if (input === 'faster' || input === 'slower') {
-        this.speedNow = shiftSpeed(this.speedNow, input === 'faster' ? 1 : -1)
+        const step = input === 'faster' ? 1 : -1
+        const before = this.speedNow
+        this.speedNow = shiftSpeed(before, step)
         await saveSendSpeed(this.deps.db, this.speedNow)
+        await this.addReply(chapter, speedReply(before, this.speedNow, step))
         this.clearTimer() // 正在等的这一条按新速度重新等
-        this.schedule()
+      } else if (input === 'pause') {
+        await this.setPaused(true)
+        await this.addReply(chapter, PAUSE_REPLY)
       } else if (input === 'continue') {
-        await this.rush(chapter, mine)
-        this.schedule()
+        if (this.paused) await this.setPaused(false)
+        else await this.rush(chapter, mine)
       }
       this.emit()
+      this.schedule()
+    })
+  }
+
+  /**
+   * 拍一拍（设计文档 6.8）：双击头像。target：人物 id；你自己是 'me'；某人是 null。
+   * 灰字接在已经发出的最后一条后面；没停就停，停着就继续。小助手不回
+   */
+  pat(target: string | null): Promise<void> {
+    return this.enqueue(async () => {
+      const chapter = this.activeChapter()
+      if (!chapter) return
+      const name = target === 'me' ? '' : target === null ? '某人' : (this.character(target)?.name ?? '某人')
+      await this.addMine(chapter, name, 'pat', target === null ? {} : { targetId: target })
+      await this.setPaused(!this.paused)
+      this.emit()
+      this.schedule()
     })
   }
 
@@ -339,22 +384,27 @@ export class Reader {
     return this.chapters.find((c) => c.id === id)
   }
 
-  /** 看正在发的那一章：有能发的就定好下一条什么时候发；整章发完了就换下一章 */
+  /**
+   * 看正在发的那一章：有能发的就定好下一条什么时候发；整章发完了就换下一章。
+   * 停着、打字时不按速度发（设计文档 6.6），但"继续"、跳章要的"马上发"照样发
+   */
   private schedule(): void {
     const chapter = this.activeChapter()
     const messages = chapter && this.messages.get(chapter.id)
     if (!chapter || !messages || !this.foreground) return this.clearTimer()
     if (chapter.sentCount < readyCount(chapter, messages)) {
-      if (this.rushChapterId === chapter.id || this.speedNow === 'instant') {
+      const holding = this.paused || this.typing
+      if (this.rushChapterId === chapter.id || (this.speedNow === INSTANT && !holding)) {
         this.clearTimer()
         this.later(() => this.sendReady(chapter))
         return
       }
+      if (holding) return this.clearTimer()
       const next = messages[chapter.sentCount]!
       if (this.timer?.messageId === next.id) return // 已经在等这一条了：别的章节存好一批、你发感言，都不用重新等
       this.clearTimer()
       const generation = this.generation
-      const cancel = this.deps.clock.after(sendDelay(charsOf(next), this.speedNow), () => {
+      const cancel = this.deps.clock.after(sendDelay(this.speedNow), () => {
         this.timer = null
         if (generation === this.generation) this.later(() => this.sendNext(chapter, next.id))
       })
@@ -480,14 +530,20 @@ export class Reader {
 
   /**
    * 你发的消息放在正在发的那一章已经发出的最后一条后面（设计文档第 5 节的 seq、sub），马上算发出。
-   * kind 是 rename 时是改群名的灰字：同一个事务里把书的群名改成 text
+   * kind 是 rename 时是改群名的灰字：同一个事务里把书的群名改成 text。
+   * pat（拍一拍的灰字）、reply（小助手回你的话）也这样排；extra 是它们的 targetId、speakerId
    */
-  private async addMine(chapter: ChapterRow, text: string, kind: 'mine' | 'rename' = 'mine'): Promise<MessageRow> {
+  private async addMine(
+    chapter: ChapterRow,
+    text: string,
+    kind: 'mine' | 'rename' | 'pat' | 'reply' = 'mine',
+    extra: Partial<Pick<MessageRow, 'speakerId' | 'targetId'>> = {},
+  ): Promise<MessageRow> {
     const { db, clock } = this.deps
     const messages = this.messages.get(chapter.id)!
     const seq = messages[chapter.sentCount - 1]?.seq ?? -1
     const sub = Math.max(0, ...messages.filter((m) => m.seq === seq).map((m) => m.sub)) + 1
-    const row = { bookId: chapter.bookId, chapterId: chapter.id, seq, sub, unitIds: [], kind, text, speakerId: null }
+    const row = { bookId: chapter.bookId, chapterId: chapter.id, seq, sub, unitIds: [], kind, text, speakerId: null, ...extra }
     const first = chapter.sentCount === 0 // 跳到没进群的章节：书签是这一章的第一条
     const now = clock.now()
     const id = await db.transaction('rw', [db.messages, db.chapters, db.books], async () => {
@@ -501,6 +557,20 @@ export class Reader {
     chapter.sentCount += 1
     if (first) chapter.sentAt = now
     return message
+  }
+
+  /** 小助手回你的话（需求 READ-23）：紧接在你那条后面，说话的是旁白 */
+  private async addReply(chapter: ChapterRow, text: string): Promise<void> {
+    const narrator = this.characters.find((c) => c.isNarrator)
+    await this.addMine(chapter, text, 'reply', { speakerId: narrator?.id ?? null })
+  }
+
+  /** 停下或者接着发（设计文档 6.6）：存在书上，重新打开还是这样 */
+  private async setPaused(on: boolean): Promise<void> {
+    const book = this.book!
+    if (on) book.paused = true
+    else delete book.paused
+    await this.deps.db.books.update(book.id, { paused: on ? true : undefined })
   }
 
   private async setSendState(message: MessageRow, state: 'sending' | 'failed' | undefined): Promise<void> {

@@ -1,17 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { headingLabel } from '../../src/core/import/chapters'
-import { bookmarkText, parseInput } from '../../src/core/read/input'
+import { bookmarkText, parseInput, patText } from '../../src/core/read/input'
 
 describe('parseInput', () => {
-  it('整条正好是"继续""快点""慢点"才是指令，首尾的空白不算', () => {
+  it('整条正好是"继续""快点""慢点""停""停下"才是指令，首尾的空白不算', () => {
     expect(parseInput('继续')).toBe('continue')
     expect(parseInput(' 快点\n')).toBe('faster')
     expect(parseInput('慢点')).toBe('slower')
+    expect(parseInput('停')).toBe('pause')
+    expect(parseInput(' 停下 ')).toBe('pause')
   })
 
   it('其他都是感言；只有空白的不发', () => {
     expect(parseInput('继续读吧')).toBe('remark')
     expect(parseInput('快点更新啊')).toBe('remark')
+    expect(parseInput('停！')).toBe('remark')
+    expect(parseInput('停一下')).toBe('remark')
     expect(parseInput('@所有人 从第30章开始')).toBe('remark') // 打字跳章是第二版
     expect(parseInput('  ')).toBeNull()
   })
@@ -55,6 +59,14 @@ describe('headingLabel', () => {
   it('不是这种标题就用整个标题', () => {
     expect(headingLabel('开头')).toBe('开头')
     expect(headingLabel('第 2 段')).toBe('第 2 段')
+  })
+})
+
+describe('patText', () => {
+  it('照真微信：拍别人名字带中文引号，拍自己是"我拍了拍自己"', () => {
+    expect(patText('林晚')).toBe('我拍了拍“林晚”')
+    expect(patText('某人')).toBe('我拍了拍“某人”')
+    expect(patText(null)).toBe('我拍了拍自己')
   })
 })
 

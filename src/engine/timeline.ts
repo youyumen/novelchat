@@ -13,8 +13,12 @@ export type TimelineItem =
   | { type: 'gap'; message: MessageRow; time: number }
   | { type: 'message'; message: MessageRow }
 
-/** 你做的事：你发的消息、你改群名的灰字（计划 8）。不等 AI、不算新消息、不算谁说的话 */
-export const isByYou = (m: Pick<MessageRow, 'kind'>): boolean => m.kind === 'mine' || m.kind === 'rename'
+/**
+ * 你做的事和小助手回你的话：你发的消息、你改群名的灰字（计划 8）、拍一拍的灰字、小助手回你指令的话（设计文档 6.6、6.8）。
+ * 一发就算发出，不等 AI、不算新消息、不让人物进群
+ */
+export const isByYou = (m: Pick<MessageRow, 'kind'>): boolean =>
+  m.kind === 'mine' || m.kind === 'rename' || m.kind === 'pat' || m.kind === 'reply'
 
 /** 旁白里换场景的分隔行（设计文档第 5 节） */
 export const isGap = (m: MessageRow): boolean => m.kind === 'narration' && isSceneBreak(m.text)
@@ -32,9 +36,6 @@ export function readyCount(chapter: ChapterRow, messages: MessageRow[]): number 
 export function fullySent(chapter: ChapterRow, messages: MessageRow[]): boolean {
   return chapter.status === 'done' && chapter.sentCount >= messages.length
 }
-
-/** 按字数算等多久时的字数：消息文字加上括号里的动作 */
-export const charsOf = (m: MessageRow): number => m.text.length + (m.action?.length ?? 0)
 
 /** 显示范围（设计文档 6.7）：已经进群、而且不排在正在发的那一章后面的章节，按书里的顺序 */
 export function visibleChapters(chapters: ChapterRow[], activeIndex: number): ChapterRow[] {

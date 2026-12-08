@@ -28,7 +28,7 @@ describe('数据库第 3 版：朋友和私聊（计划 8）', () => {
     const db = new NovelDb(name)
     expect(await db.books.get('b1')).toMatchObject({ title: '书' })
     expect(await db.usage.count()).toBe(1)
-    expect(await getSettings(db)).toMatchObject({ sendSpeed: 'fast', usageTokens: 99 })
+    expect(await getSettings(db)).toMatchObject({ sendSpeed: 10, usageTokens: 99 })
     expect((await getSettings(db)).introAt).toBeUndefined()
     expect(await db.friends.count()).toBe(0)
     expect(await db.dms.count()).toBe(0)

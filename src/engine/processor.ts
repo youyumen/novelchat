@@ -5,7 +5,7 @@ import { runBatch, type RunDeps } from './runBatch'
 
 /** 最多同时这么多个请求（设计文档 6.5） */
 export const MAX_CONCURRENT = 2
-/** 正在发的那一章后面再预处理这么多章 */
+/** 读到的那一章后面再预处理这么多章 */
 export const AHEAD_CHAPTERS = 10
 /** 连不上这类问题隔这么久重试；都失败了就停下 */
 export const RETRY_DELAYS_MS = [2000, 8000, 30000]
@@ -30,7 +30,7 @@ interface Job {
 const keyOf = (chapterId: string, batch: number) => `${chapterId}#${batch}`
 
 /**
- * 预处理队列（设计文档 6.5）。一次只管一本书：先做 request() 要的章节，再做正在发的那一章和后面 10 章。
+ * 预处理队列（设计文档 6.5）。一次只管一本书：先做 request() 要的章节，再做正在发的那一章，再做读到的那一章和后面 10 章。
  * 连不上就退避重试；还不行，或者 Key 不对这类问题，就停下（error 写明原因），等 resume()。
  */
 export class Processor {
@@ -102,7 +102,7 @@ export class Processor {
   }
 
   /**
-   * 正在发的那一章变了：按新的范围（这一章 + 后面 10 章）接着预处理。
+   * 正在发的那一章变了：按新的范围（这一章，加上读到的那一章和后面 10 章）接着预处理。
    * 之前 request() 要的别的章节不再优先（跳章跳过去的，设计文档 6.7），等它们的 request() 返回"取消"；已经在跑的批照样跑完。
    * 停下了不重试，退避等待也不叫醒（只有 resume() 会，设计文档 6.5）
    */
@@ -110,6 +110,14 @@ export class Processor {
     const dropped = this.urgent.filter((id) => id !== activeChapterId)
     this.urgent = this.urgent.filter((id) => id === activeChapterId)
     for (const id of dropped) this.notify(id, { ok: false, error: { kind: 'cancelled', message: '换了一章' } })
+    this.pump()
+  }
+
+  /**
+   * 读到的章节变了（设计文档 6.5）：范围跟着往后挪，接着预处理。
+   * 和 refresh() 一样不重试停下的、不叫醒退避等待；也不取消 request() 要的章节
+   */
+  nudge(): void {
     this.pump()
   }
 
@@ -164,7 +172,10 @@ export class Processor {
     }
   }
 
-  /** 下一批要处理的：先 request() 要的章节，再正在发的那一章和后面 10 章；每章从前往后 */
+  /**
+   * 下一批要处理的：先 request() 要的章节，再正在发的那一章，再读到的那一章和后面 10 章；每章从前往后。
+   * 读到的那一章是阅读位置所在的章节，还没读过就用正在发的那一章
+   */
   private async nextJob(): Promise<Job | null> {
     const bookId = this.bookId
     if (bookId === null) return null
@@ -172,7 +183,9 @@ export class Processor {
     const urgentIds = [...this.urgent]
     const book = await db.books.get(bookId)
     const active = book ? await db.chapters.get(book.activeChapterId) : undefined
-    const ahead = active ? await chapterRange(db, bookId, active.index, active.index + AHEAD_CHAPTERS) : []
+    const readId = book?.readPosition?.chapterId
+    const reading = (readId === undefined ? undefined : await db.chapters.get(readId)) ?? active
+    const ahead = reading ? await chapterRange(db, bookId, reading.index, reading.index + AHEAD_CHAPTERS) : []
     const urgent = await db.chapters.bulkGet(urgentIds)
     if (bookId !== this.bookId) return null
 
@@ -182,7 +195,7 @@ export class Processor {
       if (chapter && chapter.bookId === bookId) candidates.push(chapter)
       else this.finish(id, { ok: false, error: { kind: 'cancelled', message: '找不到这一章' } })
     })
-    for (const chapter of [...candidates, ...ahead]) {
+    for (const chapter of [...candidates, ...(active ? [active] : []), ...ahead]) {
       if (chapter.status === 'done') {
         this.finish(chapter.id, { ok: true })
         continue

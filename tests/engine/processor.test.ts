@@ -275,6 +275,47 @@ describe('Processor', () => {
     expect((await chaptersOf(db, bookId)).map((c) => c.status).slice(12)).toEqual(['done', 'done'])
   })
 
+  it('范围按读到的章节算：读到的那一章和后面 10 章，加上正在发的那一章（跑在前面也处理）', async () => {
+    const { db, bookId, processor } = await setup(MANY)
+    const chapters = await chaptersOf(db, bookId)
+    await db.books.update(bookId, { readPosition: { chapterId: chapters[1]!.id, unitId: 0 }, activeChapterId: chapters[13]!.id })
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect((await chaptersOf(db, bookId)).map((c) => c.status)).toEqual([
+      'pending',
+      ...Array<string>(11).fill('done'),
+      'pending',
+      'done',
+    ])
+  })
+
+  it('nudge()：读到的章节往后挪了，接着处理新的范围', async () => {
+    const { db, bookId, processor } = await setup(MANY)
+    const chapters = await chaptersOf(db, bookId)
+    await db.books.update(bookId, { readPosition: { chapterId: chapters[1]!.id, unitId: 0 } })
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    expect((await chaptersOf(db, bookId)).map((c) => c.status).slice(12)).toEqual(['pending', 'pending'])
+
+    await db.books.update(bookId, { readPosition: { chapterId: chapters[3]!.id, unitId: 0 } })
+    processor.nudge()
+    await processor.whenIdle()
+    expect((await chaptersOf(db, bookId)).map((c) => c.status).slice(12)).toEqual(['done', 'done'])
+  })
+
+  it('停下以后 nudge()：不重试', async () => {
+    const { db, bookId, processor, ai } = await setup(MANY, () => errReply('auth'))
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    const calls = ai.calls.length
+    const chapters = await chaptersOf(db, bookId)
+    await db.books.update(bookId, { readPosition: { chapterId: chapters[3]!.id, unitId: 0 } })
+    processor.nudge()
+    await processor.whenIdle()
+    expect(processor.error?.kind).toBe('auth')
+    expect(ai.calls).toHaveLength(calls)
+  })
+
   it('refresh 换了章：之前 request 的别的章节不再优先，它的 request 返回"取消"', async () => {
     const { db, bookId, processor, ai } = await setup(MANY)
     const chapters = await chaptersOf(db, bookId)

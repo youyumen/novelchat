@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { messagesOf } from '../../src/db/queries'
+import { DEFAULT_SPEED, INSTANT } from '../../src/core/read/speed'
 import { saveSendSpeed } from '../../src/db/settings'
 import { fillBatch, setup, shown, THREE } from './readerHelpers'
 
 /** "立刻"速度，第一章、第二章都生成好了，打开就全部发出来 */
 async function allSent() {
   const s = await setup(THREE)
-  await saveSendSpeed(s.db, 'instant')
+  await saveSendSpeed(s.db, INSTANT)
   await fillBatch(s.db, s.chapters[0]!.id, 0, ['夜深了。', '林晚：你好', '陈默：嗯'])
   await fillBatch(s.db, s.chapters[1]!.id, 0, ['下雨了。', '林晚：走吧'])
   await s.reader.open(s.bookId)
@@ -64,7 +65,7 @@ describe('Reader：阅读位置、新消息', () => {
     await reader.savePosition(99_999)
     expect((await db.books.get(bookId))!.readPosition).toBeNull()
     await reader.savePosition(second[0]!.id)
-    await saveSendSpeed(db, 'normal') // 跳回去以后按速度慢慢发，不马上发完
+    await saveSendSpeed(db, DEFAULT_SPEED) // 跳回去以后按速度慢慢发，不马上发完
     await db.chapters.update(chapters[0]!.id, { sentCount: 2 }) // 假装第一章没发完，跳回去
     await reader.close()
     await reader.open(bookId)

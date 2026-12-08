@@ -8,7 +8,7 @@ describe('设置', () => {
   it('没存过时给默认值；改了拿到的值不影响默认值', async () => {
     const db = freshDb()
     const s = await getSettings(db)
-    expect(s).toEqual({ id: 'app', cards: [], activeCardId: null, sendSpeed: 'normal', usageTokens: 0 })
+    expect(s).toEqual({ id: 'app', cards: [], activeCardId: null, sendSpeed: 6, usageTokens: 0 })
     s.cards.push({ id: 'x', baseUrl: '', apiKey: '改了', model: '', addedAt: 0 })
     expect((await getSettings(db)).cards).toEqual([])
   })
@@ -24,10 +24,18 @@ describe('设置', () => {
   it('存消息速度，别的设置不变', async () => {
     const db = freshDb()
     await addUsage(db, 7)
-    await saveSendSpeed(db, 'fast')
+    await saveSendSpeed(db, 10)
     const s = await getSettings(db)
-    expect(s.sendSpeed).toBe('fast')
+    expect(s.sendSpeed).toBe(10)
     expect(s.usageTokens).toBe(7)
+  })
+
+  it('以前存的速度文字读出来是档位：慢、中、快、立刻换成 2、6、10、13', async () => {
+    const db = freshDb()
+    for (const [old, level] of [['slow', 2], ['normal', 6], ['fast', 10], ['instant', 13]] as const) {
+      await db.settings.put({ id: 'app', cards: [], activeCardId: null, sendSpeed: old as unknown as number, usageTokens: 0 })
+      expect((await getSettings(db)).sendSpeed).toBe(level)
+    }
   })
 })
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { messagesOf } from '../../src/db/queries'
+import { DEFAULT_SPEED, INSTANT } from '../../src/core/read/speed'
 import { getSettings, saveSendSpeed } from '../../src/db/settings'
 import { Reader } from '../../src/engine/reader'
 import { fillBatch, setup, shown, THREE } from './readerHelpers'
@@ -12,8 +13,8 @@ describe('Reader：感言', () => {
     await wait(1000)
     await wait(300)
     await reader.send('继续读吧')
-    expect(clock.waits).toEqual([500])
-    await wait(500)
+    expect(clock.waits).toEqual([700])
+    await wait(700)
     expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '我:继续读吧', '+林晚', '你好'])
     const stored = await messagesOf(db, chapters[0]!.id)
     expect(stored.map((m) => [m.seq, m.sub, m.kind])).toEqual([[0, 0, 'narration'], [0, 1, 'mine'], [1, 0, 'dialogue']])
@@ -37,36 +38,58 @@ describe('Reader：感言', () => {
 })
 
 describe('Reader：快点、慢点', () => {
-  it('快一档、慢一档，存下来；正在等的这一条按新速度重新等', async () => {
+  it('快一档、慢一档，存下来；小助手回现在的速度；正在等的这一条按新速度重新等', async () => {
     const { db, bookId, chapters, clock, reader, wait } = await setup(THREE)
+    await saveSendSpeed(db, DEFAULT_SPEED)
     await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '雨停了。'])
     await reader.open(bookId)
     await wait(300)
     await reader.send('快点')
-    expect(reader.speed).toBe('fast')
-    expect((await getSettings(db)).sendSpeed).toBe('fast')
-    expect(clock.waits).toEqual([500])
+    expect(reader.speed).toBe(7)
+    expect((await getSettings(db)).sendSpeed).toBe(7)
+    expect(clock.waits).toEqual([2500])
     await reader.send(' 慢点 ')
-    expect(reader.speed).toBe('normal')
-    expect(clock.waits).toEqual([1000])
-    expect(shown(reader)).toEqual(['【第一章 夜】', '我:快点', '我: 慢点 '])
+    expect(reader.speed).toBe(DEFAULT_SPEED)
+    expect(clock.waits).toEqual([3000])
+    expect(shown(reader)).toEqual(['【第一章 夜】', '我:快点', '回:收到，现在每 2.5 秒一条', '我: 慢点 ', '回:收到，现在每 3 秒一条'])
   })
 
-  it('最快是"立刻"：能发的马上全部发出来；最慢是"慢"，再慢也不变', async () => {
+  it('小助手的回复是旁白说的，排在你那条后面，不算新消息', async () => {
+    const { db, bookId, chapters, reader, wait } = await setup(THREE)
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '雨停了。'])
+    await reader.open(bookId)
+    await wait(1000)
+    await reader.savePosition((await messagesOf(db, chapters[0]!.id))[0]!.id)
+    await reader.send('快点')
+    const stored = await messagesOf(db, chapters[0]!.id)
+    const narrator = reader.members().find((c) => c.isNarrator)!
+    expect(stored.map((m) => [m.seq, m.sub, m.kind, m.speakerId])).toEqual([
+      [0, 0, 'narration', narrator.id],
+      [0, 1, 'mine', null],
+      [0, 2, 'reply', narrator.id],
+      [1, 0, 'narration', narrator.id],
+    ])
+    expect(reader.unread()).toEqual({ count: 0, lastId: null })
+  })
+
+  it('换到"立刻"：能发的马上全部发出来；已经最快、最慢时不变，小助手说到头了', async () => {
     const { db, bookId, chapters, reader, settle } = await setup(THREE)
-    await saveSendSpeed(db, 'fast')
+    await saveSendSpeed(db, 12)
     await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '雨停了。'])
     await reader.open(bookId)
     await reader.send('快点')
     await settle()
-    expect(reader.speed).toBe('instant')
-    expect(shown(reader)).toEqual(['【第一章 夜】', '我:快点', '夜深了。', '雨停了。'])
+    expect(reader.speed).toBe(INSTANT)
+    await reader.send('快点')
+    expect(reader.speed).toBe(INSTANT)
+    expect(shown(reader)).toEqual(['【第一章 夜】', '我:快点', '回:收到，现在有就马上发', '夜深了。', '雨停了。', '【第二章 雨】', '我:快点', '回:已经最快了'])
 
     const slow = await setup(THREE)
-    await saveSendSpeed(slow.db, 'slow')
+    await saveSendSpeed(slow.db, 0)
     await slow.reader.open(slow.bookId)
     await slow.reader.send('慢点')
-    expect(slow.reader.speed).toBe('slow')
+    expect(slow.reader.speed).toBe(0)
+    expect(shown(slow.reader)).toEqual(['【第一章 夜】', '我:慢点', '回:已经最慢了，每 8 秒一条'])
   })
 })
 

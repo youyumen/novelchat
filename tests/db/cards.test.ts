@@ -33,7 +33,7 @@ describe('数据库第 4 版：银行卡（计划 9）', () => {
   it('从第 3 版升级：旧的 Key 变成第一张卡，余额跟过去，也是正在用的；别的设置不变', async () => {
     const db = new NovelDb(await v3With({ ai: DS, balance: BAL }))
     const s = await getSettings(db)
-    expect(s).toMatchObject({ sendSpeed: 'fast', usageTokens: 99, introAt: 5 })
+    expect(s).toMatchObject({ sendSpeed: 10, usageTokens: 99, introAt: 5 })
     expect(s).not.toHaveProperty('ai')
     expect(s).not.toHaveProperty('balance')
     expect(s.cards).toHaveLength(1)
@@ -44,7 +44,7 @@ describe('数据库第 4 版：银行卡（计划 9）', () => {
 
   it('从第 3 版升级：Key 是空的就没有卡', async () => {
     const db = new NovelDb(await v3With({ ai: { ...DEFAULT_AI, model: '改过的模型' } }))
-    expect(await getSettings(db)).toMatchObject({ cards: [], activeCardId: null, sendSpeed: 'fast' })
+    expect(await getSettings(db)).toMatchObject({ cards: [], activeCardId: null, sendSpeed: 10 })
   })
 
   it('toCards：只有空白的 Key 也算没填；没有余额就不带', () => {
@@ -55,7 +55,7 @@ describe('数据库第 4 版：银行卡（计划 9）', () => {
 
   it('新装的：没有卡；正在用的设置是 DeepSeek 默认的，Key 空着', async () => {
     const s = await getSettings(freshDb())
-    expect(s).toEqual({ id: 'app', cards: [], activeCardId: null, sendSpeed: 'normal', usageTokens: 0 })
+    expect(s).toEqual({ id: 'app', cards: [], activeCardId: null, sendSpeed: 6, usageTokens: 0 })
     expect(activeCard(s)).toBeUndefined()
     expect(activeAi(s)).toEqual(DEFAULT_AI)
   })

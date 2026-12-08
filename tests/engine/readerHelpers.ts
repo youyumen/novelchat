@@ -1,6 +1,8 @@
 import type { MessageDraft } from '../../src/core/model'
+import { patText } from '../../src/core/read/input'
 import { chaptersOf } from '../../src/db/queries'
 import { newId, type NovelDb } from '../../src/db/schema'
+import { saveSendSpeed } from '../../src/db/settings'
 import { importBook } from '../../src/engine/books'
 import type { Clock } from '../../src/engine/clock'
 import { commitBatch, loadCharacters } from '../../src/engine/commit'
@@ -59,6 +61,8 @@ export class FakeQueue implements ReaderQueue {
   books: (string | null)[] = []
   requests: string[] = []
   refreshes = 0
+  /** nudge() 调了几次（读到的章节变了） */
+  nudges = 0
   /** refresh() 收到的"正在发的那一章" */
   refreshed: string[] = []
   private readonly listeners = new Set<(event: ProcessorEvent) => void>()
@@ -76,6 +80,10 @@ export class FakeQueue implements ReaderQueue {
   refresh(activeChapterId: string): void {
     this.refreshes++
     this.refreshed.push(activeChapterId)
+  }
+
+  nudge(): void {
+    this.nudges++
   }
 
   onChange(listener: (event: ProcessorEvent) => void): () => void {
@@ -119,9 +127,13 @@ export async function fillBatch(db: NovelDb, chapterId: string, batch: number, l
   await commitBatch(db, chapterId, batch, { kind: 'ai', output: { messages, newCharacters, characterUpdates: [] } })
 }
 
-/** 一本书 + 假时钟 + 假队列 + Reader（还没打开）。chapters 按顺序 */
+/** 测试里的速度：每条等 1 秒（档位 11），好算 */
+export const TEST_SPEED = 11
+
+/** 一本书 + 假时钟 + 假队列 + Reader（还没打开）。chapters 按顺序；速度是 TEST_SPEED */
 export async function setup(text: string) {
   const db = freshDb()
+  await saveSendSpeed(db, TEST_SPEED)
   const bookId = await importBook(db, fileOf('书.txt', text), '群', { now: () => IMPORTED_AT, random: () => 0.5 })
   const chapters = await chaptersOf(db, bookId)
   const clock = new FakeClock(IMPORTED_AT + 60_000)
@@ -133,7 +145,10 @@ export async function setup(text: string) {
   return { db, bookId, chapters, clock, queue, reader, settle, wait }
 }
 
-/** 聊天记录写成文字：分隔条是【章节名】，进群提示是"+名字"，换场景是"~换场景~"，你的消息前面加"我:"，改群名写成"改名:新名字"，转圈和感叹号写在后面 */
+/**
+ * 聊天记录写成文字：分隔条是【章节名】，进群提示是"+名字"，换场景是"~换场景~"，你的消息前面加"我:"，改群名写成"改名:新名字"，
+ * 小助手回你的话前面加"回:"，拍一拍写成灰字原样，转圈和感叹号写在后面
+ */
 export function shown(reader: Reader): string[] {
   return reader.timeline().map((item: TimelineItem) => {
     if (item.type === 'divider') return `【${item.title}】`
@@ -141,6 +156,8 @@ export function shown(reader: Reader): string[] {
     if (item.type === 'gap') return '~换场景~'
     const m = item.message
     if (m.kind === 'rename') return `改名:${m.text}`
+    if (m.kind === 'pat') return patText(m.targetId === 'me' ? null : m.text)
+    if (m.kind === 'reply') return `回:${m.text}`
     if (m.kind === 'mine') return `我:${m.text}${m.sendState === 'sending' ? ' …' : m.sendState === 'failed' ? ' !' : ''}`
     return m.text
   })

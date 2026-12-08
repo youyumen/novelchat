@@ -1,11 +1,13 @@
+import { DEFAULT_SPEED, normalizeSpeed } from '../core/read/speed'
 import type { NovelDb, SendSpeed, SettingsRow, UsageRow } from './schema'
 
 /** 没存过的设置：没有银行卡（银行卡的读写在 db/cards.ts） */
-export const DEFAULT_SETTINGS: SettingsRow = { id: 'app', cards: [], activeCardId: null, sendSpeed: 'normal', usageTokens: 0 }
+export const DEFAULT_SETTINGS: SettingsRow = { id: 'app', cards: [], activeCardId: null, sendSpeed: DEFAULT_SPEED, usageTokens: 0 }
 
-/** 读设置；没存过就给一份默认值的副本 */
+/** 读设置；没存过就给一份默认值的副本。以前存的速度文字换成档位 */
 export async function getSettings(db: NovelDb): Promise<SettingsRow> {
-  return (await db.settings.get('app')) ?? structuredClone(DEFAULT_SETTINGS)
+  const saved = await db.settings.get('app')
+  return saved ? { ...saved, sendSpeed: normalizeSpeed(saved.sendSpeed) } : structuredClone(DEFAULT_SETTINGS)
 }
 
 /** 存消息速度（发"快点""慢点"时） */

@@ -1,25 +1,39 @@
-/** 消息速度（设计文档 6.6），所有书共用 */
-export type SendSpeed = 'slow' | 'normal' | 'fast' | 'instant'
+/**
+ * 消息速度（设计文档 6.6）：档位编号，所有书共用。0–12 是每条等几秒（SPEED_SECONDS），13 是"立刻"（不等）。
+ * 每条等多久只看档位，不看字数（2026-12-08 起）
+ */
+export type SendSpeed = number
 
-/** 从慢到快 */
-export const SPEEDS: readonly SendSpeed[] = ['slow', 'normal', 'fast', 'instant']
+/** 每档等几秒，从慢到快；"立刻"不在这里，排在最后 */
+export const SPEED_SECONDS: readonly number[] = [8, 6.5, 5.5, 4.5, 4, 3.5, 3, 2.5, 2, 1.6, 1.3, 1, 0.5]
+/** "立刻"：生成好直接全部显示 */
+export const INSTANT: SendSpeed = SPEED_SECONDS.length
+/** 默认 3 秒一条 */
+export const DEFAULT_SPEED: SendSpeed = 6
 
-/** "中"：每条 0.6 秒 + 每字 0.1 秒，最多 4 秒；"快"是一半，"慢"是两倍，"立刻"不等。具体数字试用时再调 */
-export const BASE_MS = 600
-export const PER_CHAR_MS = 100
-export const MAX_MS = 4000
+/** 2026-12-08 以前存的速度：慢、中、快、立刻换成 5.5 秒、3 秒、1.3 秒、立刻 */
+const OLD_SPEEDS: Readonly<Record<string, SendSpeed>> = { slow: 2, normal: 6, fast: 10, instant: INSTANT }
 
-/** 发一条 chars 个字的消息之前等多久（毫秒），像真人打字 */
-export function sendDelay(chars: number, speed: SendSpeed): number {
-  if (speed === 'instant') return 0
-  const normal = Math.min(MAX_MS, BASE_MS + PER_CHAR_MS * chars)
-  if (speed === 'fast') return normal / 2
-  if (speed === 'slow') return normal * 2
-  return normal
+/** 存着的速度换成档位：以前的文字换成对应的档位，不认识的用默认 */
+export function normalizeSpeed(saved: unknown): SendSpeed {
+  if (typeof saved === 'number' && Number.isInteger(saved) && saved >= 0 && saved <= INSTANT) return saved
+  if (typeof saved === 'string' && Object.hasOwn(OLD_SPEEDS, saved)) return OLD_SPEEDS[saved]!
+  return DEFAULT_SPEED
+}
+
+/** 发下一条之前等多久（毫秒）；"立刻"不等 */
+export function sendDelay(speed: SendSpeed): number {
+  return speed >= INSTANT ? 0 : SPEED_SECONDS[speed]! * 1000
 }
 
 /** 快一档（step = 1）或者慢一档（step = -1）；已经是最快或最慢就不变 */
 export function shiftSpeed(speed: SendSpeed, step: 1 | -1): SendSpeed {
-  const i = Math.min(SPEEDS.length - 1, Math.max(0, SPEEDS.indexOf(speed) + step))
-  return SPEEDS[i]!
+  return Math.min(INSTANT, Math.max(0, speed + step))
+}
+
+/** 发"快点""慢点"以后小助手回的话（需求 READ-23）：before 是原来的档位，after 是换好的 */
+export function speedReply(before: SendSpeed, after: SendSpeed, step: 1 | -1): string {
+  if (after === before) return step === 1 ? '已经最快了' : `已经最慢了，每 ${SPEED_SECONDS[0]} 秒一条`
+  if (after === INSTANT) return '收到，现在有就马上发'
+  return `收到，现在每 ${SPEED_SECONDS[after]} 秒一条`
 }

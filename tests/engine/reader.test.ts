@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_SPEED, INSTANT } from '../../src/core/read/speed'
 import { saveSendSpeed } from '../../src/db/settings'
 import { importBook } from '../../src/engine/books'
 import { fileOf } from './helpers'
@@ -104,23 +105,23 @@ describe('Reader：打开', () => {
 })
 
 describe('Reader：按速度发消息', () => {
-  it('"中"速：每条等 0.6 秒 + 每字 0.1 秒；人物第一次说话前有进群提示', async () => {
+  it('每条等一样久，不看字数；人物第一次说话前有进群提示', async () => {
     const { db, bookId, chapters, reader, wait } = await setup(THREE)
-    await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '林晚：你好'])
+    await fillBatch(db, chapters[0]!.id, 0, ['夜深了，窗外的雨一直没有停。', '林晚：嗯'])
     await reader.open(bookId)
     await wait(999)
     expect(shown(reader)).toEqual([])
-    await wait(1) // "夜深了。"4 个字：1000 毫秒
-    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。'])
-    await wait(799)
+    await wait(1) // 测试的速度是每条 1 秒
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了，窗外的雨一直没有停。'])
+    await wait(999)
     expect(shown(reader)).toHaveLength(2)
-    await wait(1) // "你好"2 个字：800 毫秒
-    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了。', '+林晚', '你好'])
+    await wait(1) // 一个字也是 1 秒
+    expect(shown(reader)).toEqual(['【第一章 夜】', '夜深了，窗外的雨一直没有停。', '+林晚', '嗯'])
     expect((await db.chapters.get(chapters[0]!.id))!.sentCount).toBe(2)
   })
 
-  it('"快"是一半，"慢"是两倍，"立刻"打开就全部发出来', async () => {
-    for (const [speed, first] of [['fast', 500], ['slow', 2000]] as const) {
+  it('按档位等：默认 3 秒，最慢 8 秒，最快 0.5 秒；"立刻"打开就全部发出来', async () => {
+    for (const [speed, first] of [[DEFAULT_SPEED, 3000], [0, 8000], [12, 500]] as const) {
       const { db, bookId, chapters, clock, reader } = await setup(THREE)
       await saveSendSpeed(db, speed)
       await fillBatch(db, chapters[0]!.id, 0, ['夜深了。'])
@@ -129,7 +130,7 @@ describe('Reader：按速度发消息', () => {
       expect(clock.waits).toEqual([first])
     }
     const { db, bookId, chapters, reader, settle } = await setup(THREE)
-    await saveSendSpeed(db, 'instant')
+    await saveSendSpeed(db, INSTANT)
     await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '林晚：你好'])
     await reader.open(bookId)
     await settle()
