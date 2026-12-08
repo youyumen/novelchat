@@ -53,12 +53,13 @@ export async function bookSummaries(db: NovelDb): Promise<BookSummary[]> {
 
 /**
  * 聊天列表里最后一条消息的写法：人物的前面加"名字："，"某人"、小助手回你的话也一样；你发的不带名字；
- * 改群名是 你修改群名为“X”；拍一拍是 我拍了拍“X”
+ * 插图是 小助手：[图片]；改群名是 你修改群名为“X”；拍一拍是 我拍了拍“X”
  */
 export function previewOf(m: MessageRow, characters: CharacterRow[]): string {
   if (m.kind === 'rename') return `你修改群名为“${m.text}”`
   if (m.kind === 'pat') return patText(m.targetId === 'me' ? null : m.text)
-  const text = bubbleText(m)
+  // 插图照微信写成 [图片]（计划 12）
+  const text = m.kind === 'image' ? '[图片]' : bubbleText(m)
   if (m.kind === 'mine') return text
   const name = m.speakerId === null ? '某人' : (characters.find((c) => c.id === m.speakerId)?.name ?? '某人')
   return `${name}：${text}`

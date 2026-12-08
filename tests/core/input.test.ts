@@ -136,6 +136,12 @@ describe('headingLabel', () => {
     expect(headingLabel('正文 第二卷 第五章 夜谈')).toBe('第二卷第五章')
   })
 
+  it('繁体：卷后面找"第X話""第X節"；外傳也带上卷里的章号', () => {
+    expect(headingLabel('第一卷 第三話 夜談')).toBe('第一卷第三話')
+    expect(headingLabel('第二部 第五節')).toBe('第二部第五節')
+    expect(headingLabel('外傳 第一章 母親')).toBe('外傳第一章')
+  })
+
   it('只有卷号的标题还是卷号', () => {
     expect(headingLabel('第一卷 风起')).toBe('第一卷')
   })

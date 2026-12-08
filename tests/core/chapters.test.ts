@@ -10,6 +10,11 @@ describe('splitChapters', () => {
     expect(chapters[1]).toEqual({ index: 1, title: '第一章 初遇', text: '林晚推开门。', isPreface: false })
   })
 
+  it('繁体写法也是标题：第X話、第X節、外傳、後記、尾聲、兩、萬', () => {
+    const text = ['第一話　初遇', '甲。', '第兩節', '乙。', '第一萬章', '丙。', '外傳　母親', '丁。', '尾聲', '戊。', '後記', '己。'].join('\n')
+    expect(splitChapters(text).map((c) => c.title)).toEqual(['第一話　初遇', '第兩節', '第一萬章', '外傳　母親', '尾聲', '後記'])
+  })
+
   it('"第X话"和"外传"也是标题', () => {
     const chapters = splitChapters('第一话　「难道是：异世界」\n甲。\n第十一话 离别\n乙。\n外传　「母亲」\n丙。')
     expect(chapters.map((c) => c.title)).toEqual(['第一话　「难道是：异世界」', '第十一话 离别', '外传　「母亲」'])

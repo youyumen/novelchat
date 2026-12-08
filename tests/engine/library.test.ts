@@ -56,6 +56,16 @@ describe('bookSummaries', () => {
     expect((await bookSummaries(db))[0]!.preview).toBe('某人：谁？')
   })
 
+  it('插图写成"小助手：[图片]"（计划 12）', async () => {
+    const db = freshDb()
+    const id = await add(db, '群', 1000)
+    const [first] = await chaptersOf(db, id)
+    const [narrator] = await db.characters.where('bookId').equals(id).toArray()
+    await db.messages.add({ bookId: id, chapterId: first!.id, seq: 0, sub: 0, unitIds: [2], kind: 'image', text: '', speakerId: narrator!.id, imageNo: 0 } as never)
+    await sent(db, id, 0, 1)
+    expect((await bookSummaries(db))[0]!.preview).toBe('小助手：[图片]')
+  })
+
   it('成员只算读到过的人物；排在正在发的那一章后面的章节不算', async () => {
     const db = freshDb()
     const id = await add(db, '群', 1000)

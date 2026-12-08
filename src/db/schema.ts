@@ -10,7 +10,7 @@ export interface ReadPosition {
 
 export interface BookRow {
   id: string
-  /** 文件名去掉 .txt */
+  /** 文件名去掉 .txt 或 .epub */
   title: string
   fileName: string
   fileSize: number
@@ -68,9 +68,10 @@ export interface CharacterRow {
 
 /**
  * mine：你发的消息；rename：你改群名的灰字（text 是新名字，计划 8）；
- * pat：拍一拍的灰字（text 是拍的人当时显示的名字，拍自己是空的）；reply：小助手回你的指令（speakerId 是旁白）
+ * pat：拍一拍的灰字（text 是拍的人当时显示的名字，拍自己是空的）；reply：小助手回你的指令（speakerId 是旁白）；
+ * image：epub 的插图（小助手发，text 是空的，imageNo 是第几张图；计划 12）
  */
-export type MessageKind = 'narration' | 'dialogue' | 'action' | 'mine' | 'pat' | 'rename' | 'reply'
+export type MessageKind = 'narration' | 'dialogue' | 'action' | 'mine' | 'pat' | 'rename' | 'reply' | 'image'
 
 export interface MessageRow {
   /** 自动编号 */
@@ -94,6 +95,20 @@ export interface MessageRow {
   sendState?: 'sending' | 'failed'
   /** 换场景的行发进群的时间，显示成它的时间；别的消息、1.0.8 以前发的没有 */
   sentAt?: number
+  /** image：发的是这本书的第几张图（ImageRow.no） */
+  imageNo?: number
+}
+
+/** epub 的一张插图（计划 12，数据库第 5 版）；主键 [bookId+no] */
+export interface ImageRow {
+  bookId: string
+  /** 这本书里第几张（从 0 数），原文里写成 U+FFFC 加 no */
+  no: number
+  data: Blob
+  /** image/jpeg、image/png、image/gif、image/webp */
+  type: string
+  width: number
+  height: number
 }
 
 export type { SendSpeed }
@@ -183,6 +198,7 @@ export class NovelDb extends Dexie {
   declare usage: EntityTable<UsageRow, 'id'>
   declare friends: EntityTable<FriendRow, 'id'>
   declare dms: EntityTable<DmRow, 'id'>
+  declare images: Dexie.Table<ImageRow, [string, number]>
 
   constructor(name = 'novelchat') {
     super(name)
@@ -210,6 +226,8 @@ export class NovelDb extends Dexie {
             delete row.balance
           }),
       )
+    // 计划 12：加插图表，别的表不变
+    this.version(5).stores({ images: '[bookId+no], bookId' })
   }
 }
 

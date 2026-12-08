@@ -1,7 +1,7 @@
 import { bookmarkText, JUMP_EMPTY_REPLY, jumpMissingReply, parseInput, PAUSE_REPLY } from '../core/read/input'
 import { DEFAULT_SPEED, INSTANT, sendDelay, shiftSpeed, speedReply, type SendSpeed } from '../core/read/speed'
 import { chaptersOf, latestBookId, messagesOf } from '../db/queries'
-import type { BookRow, ChapterRow, CharacterRow, MessageRow, NovelDb } from '../db/schema'
+import type { BookRow, ChapterRow, CharacterRow, ImageRow, MessageRow, NovelDb } from '../db/schema'
 import { getSettings, saveSendSpeed } from '../db/settings'
 import type { Clock } from './clock'
 import { loadCharacters } from './commit'
@@ -50,6 +50,8 @@ export class Reader {
   /** 读进内存的章节的全部消息，按 seq、sub 排好 */
   private messages = new Map<string, MessageRow[]>()
   private characters: CharacterRow[] = []
+  /** 本书的插图（epub，计划 12），按第几张找；图片是 Blob，不占多少内存 */
+  private images = new Map<number, ImageRow>()
   private speedNow: SendSpeed = DEFAULT_SPEED
   /** 你在打字（输入框点开着、发出去之前）：先不按速度发（设计文档 6.6）；不存 */
   private typing = false
@@ -81,7 +83,7 @@ export class Reader {
     return this.book?.groupName ?? null
   }
 
-  /** 打开着的书的 txt（查找聊天记录 → 文件）；没有是 null */
+  /** 打开着的书的文件（txt 或 epub，查找聊天记录 → 文件）；没有是 null */
   get file(): { name: string; size: number; importedAt: number } | null {
     const book = this.book
     return book ? { name: book.fileName, size: book.fileSize, importedAt: book.importedAt } : null
@@ -136,6 +138,7 @@ export class Reader {
     this.chapters = await chaptersOf(db, bookId)
     this.messages = new Map()
     this.characters = await loadCharacters(db, bookId)
+    this.images = new Map((await db.images.where('bookId').equals(bookId).toArray()).map((i) => [i.no, i]))
     this.speedNow = (await getSettings(db)).sendSpeed
     this.rushChapterId = null
     this.typing = false
@@ -162,6 +165,7 @@ export class Reader {
       this.chapters = []
       this.messages = new Map()
       this.characters = []
+      this.images = new Map()
       this.rushChapterId = null
       this.typing = false
       this.deps.queue.setBook(null)
@@ -199,6 +203,11 @@ export class Reader {
   /** 群成员（九宫格）：旁白和你读到过的人物，不含你自己；群人数是它的长度 + 1 */
   members(): CharacterRow[] {
     return this.characters.filter((c) => c.isNarrator || c.seen)
+  }
+
+  /** 打开着的书的第 no 张插图；没有是 undefined */
+  image(no: number): ImageRow | undefined {
+    return this.images.get(no)
   }
 
   /** 人物，按 id 找（显示名字、头像用） */

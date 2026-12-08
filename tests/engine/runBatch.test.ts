@@ -7,7 +7,7 @@ import { getSettings } from '../../src/db/settings'
 import { deleteBook, importBook } from '../../src/engine/books'
 import { commitBatch } from '../../src/engine/commit'
 import { runBatch, type RunDeps } from '../../src/engine/runBatch'
-import { errReply, fileOf, freshDb, okReply, plainReply, scripted, withKey } from './helpers'
+import { epubOf, errReply, fakeImage, fileOf, freshDb, imageLine, okReply, plainReply, scripted, withKey } from './helpers'
 
 const SHORT = '第一章\n林晚推开门。\n“走吧。”'
 
@@ -169,5 +169,57 @@ describe('runBatch', () => {
     await commitBatch(db, chapterId, 0, { kind: 'fallback', messages: [] })
     expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
     expect(calls).toHaveLength(0)
+  })
+
+  describe('插图（计划 12）', () => {
+    async function setupEpub(text: string, ...replies: ((messages: ChatMessage[]) => ChatResult)[]) {
+      const db = freshDb()
+      await withKey(db)
+      const bookId = await importBook(db, fileOf('书.epub', ''), '群', { prepare: epubOf(text, [fakeImage(0), fakeImage(1)]) })
+      const [chapter] = await chaptersOf(db, bookId)
+      const ai = scripted(...replies)
+      const deps: RunDeps = { db, chat: ai.chat, serialize: (task) => task() }
+      const [narrator] = await db.characters.where('bookId').equals(bookId).toArray()
+      return { db, chapterId: chapter!.id, deps, calls: ai.calls, narratorId: narrator!.id }
+    }
+    const shown = async (db: RunDeps['db'], chapterId: string) =>
+      (await messagesOf(db, chapterId)).map((m) => (m.kind === 'image' ? ['image', m.imageNo, m.speakerId] : [m.kind, m.text]))
+
+    it('插图不交给 AI；AI 的结果存好后，小助手按原文位置发图', async () => {
+      const text = `林晚推开门。\n${imageLine(0)}\n“走吧。”\n${imageLine(1)}`
+      const { db, chapterId, deps, calls, narratorId } = await setupEpub(text, (m) => okReply(plainReply(m, '林晚')))
+      expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+      expect(calls[0]![1]!.content).toBe('【人物表】\n（还没有）\n\n【原文】\n[1] 林晚推开门。\n\n[3] “走吧。”')
+      expect(await shown(db, chapterId)).toEqual([
+        ['narration', '林晚推开门。'],
+        ['image', 0, narratorId],
+        ['dialogue', '走吧。'],
+        ['image', 1, narratorId],
+      ])
+      expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: false })
+    })
+
+    it('一批只有插图：不问 AI，也不算按原文发', async () => {
+      const { db, chapterId, deps, calls, narratorId } = await setupEpub(`${imageLine(0)}\n${imageLine(1)}`)
+      expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+      expect(calls).toHaveLength(0)
+      expect(await shown(db, chapterId)).toEqual([
+        ['image', 0, narratorId],
+        ['image', 1, narratorId],
+      ])
+      expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: false })
+    })
+
+    it('按原文发的时候插图也在原来的位置', async () => {
+      const text = `${imageLine(0)}\n林晚推开门。\n“走吧。”`
+      const { db, chapterId, deps, narratorId } = await setupEpub(text, bad, bad)
+      expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+      expect(await shown(db, chapterId)).toEqual([
+        ['image', 0, narratorId],
+        ['narration', '林晚推开门。'],
+        ['narration', '“走吧。”'],
+      ])
+      expect(await db.chapters.get(chapterId)).toMatchObject({ rawFallback: true })
+    })
   })
 })

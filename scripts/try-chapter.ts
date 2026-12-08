@@ -1,6 +1,6 @@
 /**
  * 用真实 AI 试跑一章或连着的几章，看识别效果。不进数据库；会花你 Key 里的钱。
- * 用法：npx tsx scripts/try-chapter.ts <txt 文件> [第几章，从 0 数，比如 2 或 1-5；不填就是第一个正文章节]
+ * 用法：npx tsx scripts/try-chapter.ts <txt 或 epub 文件> [第几章，从 0 数，比如 2 或 1-5；不填就是第一个正文章节]
  * 连着跑几章时，人物表一章章带下去，和 App 里一样。
  * Key 写在项目根目录的 .env.local（不进仓库），格式见 .env.example。
  * 结果写到 tests/private/out/：每章一个 .md（群聊的样子），一个 .raw.json（AI 的原始回复，以后改规则可以拿来重放，不用再花钱）。
@@ -14,6 +14,7 @@ import { interpretReply } from '../src/core/ai/interpret'
 import { buildUserPrompt, SYSTEM_PROMPT } from '../src/core/ai/prompt'
 import { prepareImport } from '../src/core/import/prepare'
 import type { CharacterRef, MessageDraft, RawChapter } from '../src/core/model'
+import { insertImages, splitImageUnits } from '../src/core/parse/images'
 import { splitUnits } from '../src/core/parse/units'
 import { fetchTransport } from '../src/platform/http'
 
@@ -59,7 +60,7 @@ interface RawReply {
 
 async function main(): Promise<void> {
   const [file, chapterArg] = process.argv.slice(2)
-  if (!file) fail('用法：npx tsx scripts/try-chapter.ts <txt 文件> [第几章，从 0 数，比如 2 或 1-5]')
+  if (!file) fail('用法：npx tsx scripts/try-chapter.ts <txt 或 epub 文件> [第几章，从 0 数，比如 2 或 1-5]')
   const env = readEnv('.env.local')
   const ai: AiSettings = {
     baseUrl: env.NOVELCHAT_AI_BASE_URL || DEFAULT_AI.baseUrl,
@@ -68,7 +69,7 @@ async function main(): Promise<void> {
   }
   if (ai.apiKey.trim() === '') fail('.env.local 里没有 NOVELCHAT_AI_KEY（格式见 .env.example）')
 
-  const picked = pickChapters(prepareImport(new Uint8Array(readFileSync(file))), chapterArg)
+  const picked = pickChapters(prepareImport(new Uint8Array(readFileSync(file))).chapters, chapterArg)
   const narrator: CharacterRef = { id: 'narrator', name: '小助手', aliases: [], isNarrator: true }
   const characters: CharacterRef[] = [narrator]
   let nextId = 1
@@ -84,7 +85,10 @@ async function main(): Promise<void> {
     const batches = splitBatches(units)
 
     for (const [b, spec] of batches.entries()) {
-      const { output, context } = unitsOfBatch(units, spec)
+      const batchUnits = unitsOfBatch(units, spec)
+      // 插图不交给 AI（和 App 里一样，计划 12）
+      const { text: output, images } = splitImageUnits(batchUnits.output)
+      const context = splitImageUnits(batchUnits.context).text
       let messages: MessageDraft[] | null = null
       /** 上一次没通过检查的原因，重试时告诉 AI（和 App 里一样） */
       let problem: string | undefined
@@ -128,9 +132,11 @@ async function main(): Promise<void> {
         lines.push(`> 第 ${b + 1} 批按原文发`, '')
         messages = buildRawFallback(output, narrator.id)
       }
+      messages = insertImages(messages, images, narrator.id)
       const nameOf = (id: string | null) => (id === null ? '某人' : (characters.find((c) => c.id === id)?.name ?? '？'))
       for (const m of messages) {
-        const text = m.kind === 'action' ? `（${m.text}）` : m.action ? `${m.text}（${m.action}）` : m.text
+        const text =
+          m.kind === 'image' ? `[第 ${m.imageNo} 张图]` : m.kind === 'action' ? `（${m.text}）` : m.action ? `${m.text}（${m.action}）` : m.text
         lines.push(`**${nameOf(m.speakerId)}**：${text.replace(/\n/g, ' / ')}`, '')
       }
       console.log(`${chapter.title}：第 ${b + 1}/${batches.length} 批好了`)

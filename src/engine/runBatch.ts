@@ -3,6 +3,7 @@ import { PROBE_MESSAGES, type AiError, type AiSettings, type ChatMessage, type C
 import { buildRawFallback } from '../core/ai/fallback'
 import { interpretReply } from '../core/ai/interpret'
 import { buildUserPrompt, SYSTEM_PROMPT } from '../core/ai/prompt'
+import { insertImages, splitImageUnits } from '../core/parse/images'
 import { splitUnits } from '../core/parse/units'
 import { activeAi } from '../db/cards'
 import { newId, type NovelDb } from '../db/schema'
@@ -33,17 +34,29 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
   const units = splitUnits(chapter.rawText)
   const spec = splitBatches(units)[batch]
   if (!spec) throw new Error(`第 ${batch} 批不存在`)
-  const { output, context } = unitsOfBatch(units, spec)
+  const batchUnits = unitsOfBatch(units, spec)
+  // 插图不交给 AI，存的时候按原文位置插回去，由小助手发（计划 12）
+  const { text: output, images } = splitImageUnits(batchUnits.output)
+  const context = splitImageUnits(batchUnits.context).text
 
-  const fallback = async (): Promise<RunOutcome> => {
+  /** 不问 AI 直接存：按原文发（fallback），或者这一批只有插图 */
+  const commitWithoutAi = async (rawFallback: boolean): Promise<RunOutcome> => {
     await serialize(async () => {
       const [narrator] = await loadCharacters(db, chapter.bookId)
       if (!narrator) return false // 书已经删了（解散了群聊）
-      return commitBatch(db, chapterId, batch, { kind: 'fallback', messages: buildRawFallback(output, narrator!.id) })
+      const messages = insertImages(rawFallback ? buildRawFallback(output, narrator.id) : [], images, narrator.id)
+      return commitBatch(
+        db,
+        chapterId,
+        batch,
+        rawFallback ? { kind: 'fallback', messages } : { kind: 'ai', output: { messages, newCharacters: [], characterUpdates: [] } },
+      )
     })
     return { type: 'done' }
   }
+  const fallback = () => commitWithoutAi(true)
 
+  if (output.length === 0) return commitWithoutAi(false)
   // 太大的一批（比如整章只有一段）直接按原文发，不硬拆
   if (lengthOf(output) > MAX_AI_BATCH_CHARS) return fallback()
 
@@ -84,9 +97,11 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
       // 等回复的时候章节可能被删了（解散了群聊），或者这一批已经存好了：不用再存
       const current = await db.chapters.get(chapterId)
       if (!current || current.doneBatches.includes(batch)) return { ok: true }
-      const r = interpretReply(reply.content, output, await loadCharacters(db, chapter.bookId), newId)
+      const latest = await loadCharacters(db, chapter.bookId)
+      const r = interpretReply(reply.content, output, latest, newId)
       if (!r.ok) return r
-      await commitBatch(db, chapterId, batch, { kind: 'ai', output: r.output })
+      const messages = insertImages(r.output.messages, images, latest.find((c) => c.isNarrator)!.id)
+      await commitBatch(db, chapterId, batch, { kind: 'ai', output: { ...r.output, messages } })
       return { ok: true }
     })
     if (checked.ok) return { type: 'done' }

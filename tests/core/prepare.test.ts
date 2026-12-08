@@ -7,7 +7,8 @@ const bytesOf = (text: string) => new TextEncoder().encode(text)
 describe('prepareImport', () => {
   it('解码、切章节，算出每章分几批', () => {
     const long = Array.from({ length: 10 }, () => '字'.repeat(499) + '。').join('\n')
-    const chapters = prepareImport(bytesOf(`书名\n第一章 开始\n林晚推开门。\n第二章 很长\n${long}`))
+    const { chapters, images } = prepareImport(bytesOf(`书名\n第一章 开始\n林晚推开门。\n第二章 很长\n${long}`))
+    expect(images).toEqual([])
     expect(chapters.map((c) => [c.title, c.isPreface, c.batchCount])).toEqual([
       ['开头', true, 1],
       ['第一章 开始', false, 1],

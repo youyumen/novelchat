@@ -35,8 +35,11 @@ export interface CharacterRef {
 /** core 生成的消息草稿；存进数据库时再补上 id、chapterId、seq */
 export interface MessageDraft {
   unitIds: number[]
-  kind: 'narration' | 'dialogue' | 'action'
+  /** image：epub 的插图，小助手发，text 是空的（计划 12；不经过 AI） */
+  kind: 'narration' | 'dialogue' | 'action' | 'image'
   text: string
+  /** image 发的是这本书的第几张图 */
+  imageNo?: number
   /** 附在对白后面括号里的动作 */
   action?: string
   /** 旁白消息是旁白的 id；null = 某人 */

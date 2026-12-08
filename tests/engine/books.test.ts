@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MAX_FILE_BYTES } from '../../src/core/import/decode'
+import { MAX_EPUB_BYTES } from '../../src/core/import/epub'
 import { chaptersOf } from '../../src/db/queries'
 import { deleteBook, importBook } from '../../src/engine/books'
-import { fileOf, freshDb, TWO_BATCH_TEXT } from './helpers'
+import { epubOf, fakeImage, fileOf, freshDb, imageLine, TWO_BATCH_TEXT } from './helpers'
 
 describe('importBook', () => {
   it('存下书、章节和旁白；正在发的是第一个正文章节', async () => {
@@ -39,6 +40,28 @@ describe('importBook', () => {
     expect(await db.books.count()).toBe(0)
   })
 
+  it('epub（计划 12）：书名去掉 .epub，插图存进插图表；epub 能到 100MB', async () => {
+    const db = freshDb()
+    const file = { ...fileOf('无职转生.EPUB', ''), size: MAX_FILE_BYTES + 1 }
+    const bookId = await importBook(db, file, '群', { prepare: epubOf(`甲。\n${imageLine(0)}`, [fakeImage(0, 1000, 1480)]) })
+    expect(await db.books.get(bookId)).toMatchObject({ title: '无职转生', fileName: '无职转生.EPUB' })
+    const [image] = await db.images.where('bookId').equals(bookId).toArray()
+    expect(image).toMatchObject({ bookId, no: 0, type: 'image/png', width: 1000, height: 1480 })
+    expect(image!.data).toBeInstanceOf(Blob)
+    expect(image!.data.size).toBe(33)
+    expect(image!.data.type).toBe('image/png')
+  })
+
+  it('超过 100MB 的 epub 直接拒绝', async () => {
+    const db = freshDb()
+    const arrayBuffer = vi.fn(async () => new ArrayBuffer(0))
+    await expect(importBook(db, { name: 'big.epub', size: MAX_EPUB_BYTES + 1, arrayBuffer }, '群')).rejects.toMatchObject({
+      reason: 'tooLarge',
+      message: 'epub 文件超过 100MB，不能导入',
+    })
+    expect(arrayBuffer).not.toHaveBeenCalled()
+  })
+
   it('存储空间不够时说清楚原因', async () => {
     const db = freshDb()
     const full = Object.assign(new Error('full'), { name: 'QuotaExceededError' })
@@ -61,6 +84,16 @@ describe('deleteBook', () => {
     expect(await db.characters.where('bookId').equals(a).count()).toBe(0)
     expect(await db.messages.count()).toBe(0)
     expect(await chaptersOf(db, b)).toHaveLength(1)
+    expect(await db.characters.where('bookId').equals(b).count()).toBe(1)
+  })
+
+  it('插图也一起删（计划 12）', async () => {
+    const db = freshDb()
+    const a = await importBook(db, fileOf('a.epub', ''), '群', { prepare: epubOf(imageLine(0), [fakeImage(0)]) })
+    const b = await importBook(db, fileOf('b.epub', ''), '群', { prepare: epubOf(imageLine(0), [fakeImage(0)]) })
+    await deleteBook(db, a)
+    expect(await db.images.where('bookId').equals(a).count()).toBe(0)
+    expect(await db.images.where('bookId').equals(b).count()).toBe(1)
     expect(await db.characters.where('bookId').equals(b).count()).toBe(1)
   })
 })
