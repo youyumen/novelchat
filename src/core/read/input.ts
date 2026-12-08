@@ -44,8 +44,8 @@ const CN_DIGITS: Readonly<Record<string, number>> = { 零: 0, 〇: 0, 一: 1, �
 const CN_UNITS: Readonly<Record<string, number>> = { 十: 10, 百: 100, 千: 1000 }
 
 /**
- * 章节号换成整数：阿拉伯数字（全角的也行）；中文数字带十百千的按位算（"十一""一百零五""两千三百"），
- * 不带的按位读（"三零"是 30）。认不出是 null
+ * 章节号换成整数：阿拉伯数字（全角的也行）；
+ * 中文数字带十百千的按位算（"十一""一百零五""一千零十""两千三百"，"一百一"是 110），不带十百千的按位读（"三零"是 30）。认不出是 null
  */
 export function chapterNumber(text: string): number | null {
   const half = text.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
@@ -54,16 +54,24 @@ export function chapterNumber(text: string): number | null {
   if (!/[十百千]/.test(text)) return Number([...text].map((c) => CN_DIGITS[c] ?? 0).join(''))
   let total = 0
   let digit: number | null = null
+  let lastUnit = 0
+  let zero = false
   for (const c of text) {
     const unit = CN_UNITS[c]
-    if (unit === undefined) {
-      digit = CN_DIGITS[c] ?? 0
-    } else {
+    if (unit !== undefined) {
       total += (digit ?? 1) * unit // "十一"的"十"前面没有数字，算一个十
       digit = null
+      lastUnit = unit
+      zero = false
+    } else if (c === '零' || c === '〇') {
+      zero = true // 只占位："一百零五""一千零十"
+    } else {
+      digit = CN_DIGITS[c] ?? 0
     }
   }
-  return total + (digit ?? 0)
+  if (digit === null) return total
+  // 单位后面直接跟一个数字、中间没有"零"，是下一位："一百一"是 110，"两千三"是 2300
+  return total + (lastUnit > 10 && !zero ? digit * (lastUnit / 10) : digit)
 }
 
 /** 跳到还没进群的章节时，你在群里发的书签消息（设计文档 6.7），比如"@所有人 从第一话开始"（点章节列表跳章用） */
@@ -119,6 +127,6 @@ export function commandHint(command: PickCommand, speed: SendSpeed, paused: bool
     case 'pause':
       return paused ? '已经停着了' : '选“继续”再接着发'
     case 'jump':
-      return '填上第几章再发'
+      return JUMP_EMPTY_REPLY
   }
 }

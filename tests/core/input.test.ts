@@ -18,8 +18,8 @@ describe('parseInput', () => {
     expect(parseInput('@所有人 继续')).toBe('continue')
     expect(parseInput(' @所有人 快点\n')).toBe('faster')
     expect(parseInput('@所有人慢点')).toBe('slower')
-    expect(parseInput('@所有人　停')).toBe('pause') // 全角空格
-    expect(parseInput('@所有人 停下')).toBe('pause') // 微信 @ 后面的窄空格
+    expect(parseInput('@所有人\u3000停')).toBe('pause') // 全角空格
+    expect(parseInput('@所有人\u2005停下')).toBe('pause') // 微信 @ 后面的窄空格
   })
 
   it('不带"@所有人"的都是感言，只发"继续""停"也是；只有空白的不发', () => {
@@ -62,7 +62,7 @@ describe('chapterNumber', () => {
     expect(chapterNumber('０３０')).toBe(30)
   })
 
-  it('中文数字：带十百千的按位算，不带的按位读', () => {
+  it('中文数字：带十百千的按位算（"一百一"是 110），不带的按位读', () => {
     expect(chapterNumber('三十')).toBe(30)
     expect(chapterNumber('十一')).toBe(11)
     expect(chapterNumber('两')).toBe(2)
@@ -70,6 +70,14 @@ describe('chapterNumber', () => {
     expect(chapterNumber('两千三百')).toBe(2300)
     expect(chapterNumber('三零')).toBe(30)
     expect(chapterNumber('零')).toBe(0)
+    expect(chapterNumber('一千零十')).toBe(1010)
+    expect(chapterNumber('两千零十五')).toBe(2015)
+    expect(chapterNumber('一千〇十')).toBe(1010)
+    expect(chapterNumber('一千零一')).toBe(1001)
+    expect(chapterNumber('一千零五十')).toBe(1050)
+    expect(chapterNumber('一百一')).toBe(110)
+    expect(chapterNumber('两千三')).toBe(2300)
+    expect(chapterNumber('二百五')).toBe(250)
   })
 
   it('认不出是 null', () => {
@@ -117,7 +125,7 @@ describe('选择指令', () => {
 
 describe('headingLabel', () => {
   it('取出标题里"第X章""第X话""序章"这部分，去掉"正文"和空白', () => {
-    expect(headingLabel('第一话　「难道是：异世界」')).toBe('第一话')
+    expect(headingLabel('第一话3000「难道是：异世界」')).toBe('第一话')
     expect(headingLabel('正文 第 3 章 夜谈')).toBe('第3章')
     expect(headingLabel('序章')).toBe('序章')
   })
