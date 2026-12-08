@@ -21,7 +21,8 @@
   --wx-avatar-bg: #dddee0; /* 群头像九宫格的底 */
   --wx-switch-off: #e5e5e5; /* 关着的开关 */
   --wx-shadow: rgba(0, 0, 0, 0.15); /* 开关圆点的影子 */
-  --wx-file-txt: #5d8de0; /* 文件列表里 txt 的图标 */
+  --wx-file-txt: #5d8de0; /* 文件列表里 txt、epub 的图标 */
+  --wx-image-bg: #e1e1e1; /* 插图还没读出来时的灰块 */
   /* 通讯录、发现里彩色图标的颜色 */
   --wx-orange: #fa9d3b;
   --wx-blue: #2782d7;

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { MAX_FILE_BYTES } from '../../../core/import/decode'
+import { tooLargeMessage } from '../../../core/import/prepare'
 import { formatListTime } from '../../../core/read/fakeTime'
-import { pickTxtFile } from '../../../platform/pickFile'
+import { pickBookFile } from '../../../platform/pickFile'
 import { useFriendsStore } from '../../../stores/friends'
 import { useLibraryStore } from '../../../stores/library'
 import { characterAvatar, groupAvatarSrcs } from '../avatar'
@@ -39,12 +39,13 @@ onUnmounted(() => document.removeEventListener('visibilitychange', onVisibility)
 /** 群、朋友的私聊按时间排，微信团队永远最后（计划 8） */
 const rows = computed(() => chatRows(library.books, friends.list, friends.lastDms, friends.introAt))
 
-/** ⊕ → 发起群聊：选 txt，太大直接提示，否则去改群名 */
+/** ⊕ → 发起群聊：选 txt 或 epub，太大直接提示（txt 20MB、epub 100MB），否则去改群名 */
 async function pick(): Promise<void> {
-  const file = await pickTxtFile()
+  const file = await pickBookFile()
   if (!file) return
-  if (file.size > MAX_FILE_BYTES) {
-    message.value = '文件超过 20MB，不能导入'
+  const tooLarge = tooLargeMessage(file.name, file.size)
+  if (tooLarge !== null) {
+    message.value = tooLarge
     return
   }
   library.startImport(file)

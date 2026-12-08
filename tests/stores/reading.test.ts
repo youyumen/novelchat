@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { effectScope } from 'vue'
 import { fillBatch, setup, TEST_SPEED, THREE } from '../engine/readerHelpers'
 import { makeReading } from '../../src/stores/reading'
+import { image } from '../db/backupRows'
 
 describe('reading store', () => {
   it('跟着 reader 变：群名、聊天记录、成员、新消息；动作转给 reader', async () => {
@@ -87,5 +88,29 @@ describe('reading store：选择指令', () => {
     expect(await store.send('@所有人 2')).toBe(chapters[1]!.id)
     expect(await store.send('好看')).toBeNull()
     scope.stop()
+  })
+})
+
+describe('reading store：插图（计划 12）', () => {
+  it('打开的书的插图给出图片地址和原图大小；同一张给同一个地址；没有的给 null；关掉以后地址都释放', async () => {
+    const { db, bookId, reader, wait } = await setup(THREE)
+    await db.images.add({ ...image(bookId, 0), width: 1000, height: 1480 })
+    const scope = effectScope()
+    const store = scope.run(() => makeReading(reader))!
+    await store.open(bookId)
+    await wait(1000)
+    const first = store.image(0)
+    expect(first).toEqual({ src: expect.stringMatching(/^blob:/), width: 1000, height: 1480 })
+    expect(store.image(0)!.src).toBe(first!.src)
+    expect(store.image(1)).toBeNull()
+    const revoked: string[] = []
+    const revoke = URL.revokeObjectURL
+    URL.revokeObjectURL = (url: string) => void revoked.push(url)
+    try {
+      scope.stop()
+    } finally {
+      URL.revokeObjectURL = revoke
+    }
+    expect(revoked).toEqual([first!.src])
   })
 })

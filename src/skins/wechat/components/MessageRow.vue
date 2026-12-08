@@ -2,20 +2,25 @@
 import { computed } from 'vue'
 import { bubbleText } from '../../../core/read/display'
 import type { CharacterRow, MessageRow } from '../../../db/schema'
+import type { ChatImage } from '../../../stores/reading'
 import { characterAvatar, MY_AVATAR, SOMEONE_AVATAR } from '../avatar'
+import { chatImageBox } from '../chatImage'
 import Icon from './Icon.vue'
 
 /**
  * 群聊里的一条消息：左边是人物（头像、名字、气泡），右边是你（气泡、头像，可能带转圈或红色感叹号）。
+ * 插图（计划 12）：小助手的头像和名字，下面是图（没有气泡底色和小尖角），点了 openImage。
  * 双击头像（0.3 秒内点两下）是拍一拍，发 pat；单击没反应
  */
-const props = defineProps<{ message: MessageRow; speaker?: CharacterRow }>()
-const emit = defineEmits<{ retry: []; pat: [] }>()
+const props = defineProps<{ message: MessageRow; speaker?: CharacterRow; image?: ChatImage | null }>()
+const emit = defineEmits<{ retry: []; pat: []; openImage: [] }>()
 
 const mine = computed(() => props.message.kind === 'mine')
 const text = computed(() => bubbleText(props.message))
 const name = computed(() => props.speaker?.name ?? '某人')
 const avatar = computed(() => (props.speaker ? characterAvatar(props.speaker) : SOMEONE_AVATAR))
+/** 插图在聊天里的大小；还没读出来时先是这么大的灰块 */
+const box = computed(() => chatImageBox(props.image?.width ?? 0, props.image?.height ?? 0))
 
 const DOUBLE_TAP_MS = 300
 let lastTap = 0
@@ -43,7 +48,15 @@ function tapAvatar(): void {
     <img class="av" :src="avatar" alt="" @click="tapAvatar" />
     <div class="col">
       <div class="who">{{ name }}</div>
-      <div class="bubble">{{ text }}</div>
+      <div
+        v-if="message.kind === 'image'"
+        class="pic"
+        :style="{ width: `${box.width}px`, height: `${box.height}px` }"
+        @click="emit('openImage')"
+      >
+        <img v-if="image" :src="image.src" alt="" draggable="false" />
+      </div>
+      <div v-else class="bubble">{{ text }}</div>
     </div>
   </div>
 </template>
@@ -103,6 +116,18 @@ function tapAvatar(): void {
 .mine .bubble::before {
   left: auto;
   right: -4px;
+}
+.pic {
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--wx-image-bg);
+}
+.pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover; /* 特别细长的图居中裁掉多出来的 */
+  -webkit-touch-callout: none;
 }
 .state {
   align-self: center;

@@ -6,6 +6,13 @@ import { reader as appReader } from '../engine/app'
 import type { ChapterEntry, Reader } from '../engine/reader'
 import { unreadBelow, type TimelineItem } from '../engine/timeline'
 
+/** 群聊里显示一张插图要的：图片地址（object URL）和原图大小 */
+export interface ChatImage {
+  src: string
+  width: number
+  height: number
+}
+
 /**
  * 正在读的书（群聊页用）：包一层 reader，reader 每次变化都重新取一遍，存进 shallowRef
  * （不让 Vue 深层追踪几万条消息）。动作直接转给 reader。
@@ -22,7 +29,7 @@ export function makeReading(reader: Reader) {
   const unread = shallowRef<{ count: number; lastId: number | null }>({ count: 0, lastId: null })
   /** 章节列表（查找聊天记录 → 文件 → 打开 txt） */
   const chapters = shallowRef<ChapterEntry[]>([])
-  /** 这本书的 txt：文件名、大小、导入时间 */
+  /** 这本书的文件（txt 或 epub）：文件名、大小、导入时间 */
   const file = shallowRef<{ name: string; size: number; importedAt: number } | null>(null)
   /** 发消息的速度档位（"选择指令"的灰字用） */
   const speed = shallowRef<SendSpeed>(reader.speed)
@@ -30,6 +37,12 @@ export function makeReading(reader: Reader) {
   const paused = shallowRef(reader.paused)
   /** 跳章以后，群聊页要把这一章的分隔条滚到顶上 */
   let scrollTarget: string | null = null
+  /** 插图的 object URL：只留打开着的这本书的，换书、不用了就释放（计划 12） */
+  let urls = { bookId: null as string | null, byNo: new Map<number, string>() }
+  const releaseUrls = () => {
+    for (const url of urls.byNo.values()) URL.revokeObjectURL(url)
+    urls = { bookId: null, byNo: new Map() }
+  }
 
   const pull = () => {
     bookId.value = reader.bookId
@@ -44,7 +57,11 @@ export function makeReading(reader: Reader) {
     paused.value = reader.paused
   }
   const stop = reader.onChange(pull)
-  if (getCurrentScope()) onScopeDispose(stop)
+  if (getCurrentScope())
+    onScopeDispose(() => {
+      stop()
+      releaseUrls()
+    })
   pull()
 
   return {
@@ -60,6 +77,21 @@ export function makeReading(reader: Reader) {
     paused,
     /** 人物，按 id 找（名字、头像） */
     character: (id: string) => reader.character(id),
+    /** 打开着的书的第 no 张插图；找不到是 null */
+    image(no: number): ChatImage | null {
+      const row = reader.image(no)
+      if (!row) return null
+      if (urls.bookId !== reader.bookId) {
+        releaseUrls()
+        urls.bookId = reader.bookId
+      }
+      let src = urls.byNo.get(no)
+      if (src === undefined) {
+        src = URL.createObjectURL(row.data)
+        urls.byNo.set(no, src)
+      }
+      return { src, width: row.width, height: row.height }
+    },
     open: (id: string) => reader.open(id),
     /** 你在群里发消息；打字跳章时返回跳到的章节 id（群聊页滚过去），不然是 null */
     send: (text: string) => reader.send(text),

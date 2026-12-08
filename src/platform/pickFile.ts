@@ -19,8 +19,8 @@ function pickFile(accept?: string): Promise<File | null> {
   })
 }
 
-/** 选一个 txt 文件（⊕ → 发起群聊） */
-export const pickTxtFile = (): Promise<File | null> => pickFile('.txt,text/plain')
+/** 选一本书：txt 或 epub（⊕ → 发起群聊；epub 见计划 12） */
+export const pickBookFile = (): Promise<File | null> => pickFile('.txt,.epub,text/plain,application/epub+zip')
 
 /** 选任意文件（恢复备份，计划 10）：不限类型，有的手机认不出 .json */
 export const pickAnyFile = (): Promise<File | null> => pickFile()

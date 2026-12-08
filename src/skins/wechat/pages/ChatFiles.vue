@@ -6,7 +6,7 @@ import { useBookPage } from '../useBookPage'
 
 /**
  * 文件（查找聊天记录 → 文件）：照新版微信按类别看的样子，上面一排类别，"文件"选中。
- * 只有一个文件：导入的那本 txt，点了进章节列表。其他类别点了没反应。
+ * 只有一个文件：导入的那本 txt 或 epub（同一个图标，计划 12），点了进章节列表。其他类别点了没反应。
  */
 const { reading, router, bookId, ready } = useBookPage()
 const TABS = ['全部', '图片与视频', '文件', '链接', '音乐与音频']

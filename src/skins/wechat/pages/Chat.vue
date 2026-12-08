@@ -5,9 +5,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { formatChatTime } from '../../../core/read/fakeTime'
 import { commandText, patText, type PickCommand } from '../../../core/read/input'
 import type { TimelineItem } from '../../../engine/timeline'
-import { useReadingStore } from '../../../stores/reading'
+import { useReadingStore, type ChatImage } from '../../../stores/reading'
 import AtCommands from '../components/AtCommands.vue'
 import Icon from '../components/Icon.vue'
+import ImageViewer from '../components/ImageViewer.vue'
 import InputBar from '../components/InputBar.vue'
 import MessageRow from '../components/MessageRow.vue'
 import NavBar from '../components/NavBar.vue'
@@ -50,6 +51,8 @@ const ready = computed(() => reading.bookId === bookId.value)
 const items = computed<TimelineItem[]>(() => (ready.value ? reading.timeline : []))
 const title = computed(() => `${reading.groupName}(${reading.members.length + 1})`)
 const now = ref(Date.now())
+/** 点开的插图（计划 12）；没点开是 null */
+const viewing = ref<ChatImage | null>(null)
 
 const scrollEl = ref<HTMLElement | null>(null)
 const keyOf = (item: TimelineItem | undefined): string => {
@@ -214,8 +217,10 @@ async function send(text: string): Promise<void> {
               v-else
               :message="item.message"
               :speaker="item.message.speakerId ? reading.character(item.message.speakerId) : undefined"
+              :image="item.message.imageNo === undefined ? undefined : reading.image(item.message.imageNo)"
               @retry="reading.retry(item.message.id)"
               @pat="reading.pat(item.message.kind === 'mine' ? 'me' : item.message.speakerId)"
+              @open-image="viewing = item.message.imageNo === undefined ? null : reading.image(item.message.imageNo)"
             />
           </div>
         </div>
@@ -224,6 +229,7 @@ async function send(text: string): Promise<void> {
     </div>
     <InputBar ref="inputBar" @send="send" @typing="onTyping" @at="openAt" />
     <AtCommands v-if="atOpen" :speed="reading.speed" :paused="reading.paused" @pick="pickCommand" @close="closeAt" />
+    <ImageViewer v-if="viewing" :src="viewing.src" :width="viewing.width" :height="viewing.height" @close="viewing = null" />
   </div>
 </template>
 
