@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { getCurrentScope, onScopeDispose, shallowRef } from 'vue'
+import type { SendSpeed } from '../core/read/speed'
 import type { CharacterRow } from '../db/schema'
 import { reader as appReader } from '../engine/app'
 import type { ChapterEntry, Reader } from '../engine/reader'
@@ -23,6 +24,10 @@ export function makeReading(reader: Reader) {
   const chapters = shallowRef<ChapterEntry[]>([])
   /** 这本书的 txt：文件名、大小、导入时间 */
   const file = shallowRef<{ name: string; size: number; importedAt: number } | null>(null)
+  /** 发消息的速度档位（"选择指令"的灰字用） */
+  const speed = shallowRef<SendSpeed>(reader.speed)
+  /** 这本书停着没有（"选择指令"的灰字用） */
+  const paused = shallowRef(false)
   /** 跳章以后，群聊页要把这一章的分隔条滚到顶上 */
   let scrollTarget: string | null = null
 
@@ -35,6 +40,8 @@ export function makeReading(reader: Reader) {
     unread.value = unreadBelow(timeline.value, positionId.value)
     chapters.value = reader.chapterList()
     file.value = reader.file
+    speed.value = reader.speed
+    paused.value = reader.paused
   }
   const stop = reader.onChange(pull)
   if (getCurrentScope()) onScopeDispose(stop)
@@ -49,9 +56,12 @@ export function makeReading(reader: Reader) {
     unread,
     chapters,
     file,
+    speed,
+    paused,
     /** 人物，按 id 找（名字、头像） */
     character: (id: string) => reader.character(id),
     open: (id: string) => reader.open(id),
+    /** 你在群里发消息；打字跳章时返回跳到的章节 id（群聊页滚过去），不然是 null */
     send: (text: string) => reader.send(text),
     /** 点开输入框、打字时 true，发出去、输入框收起时 false：打字时先不按速度发 */
     setTyping: (on: boolean) => reader.setTyping(on),

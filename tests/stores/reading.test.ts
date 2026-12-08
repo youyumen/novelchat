@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { effectScope } from 'vue'
-import { fillBatch, setup, THREE } from '../engine/readerHelpers'
+import { fillBatch, setup, TEST_SPEED, THREE } from '../engine/readerHelpers'
 import { makeReading } from '../../src/stores/reading'
 
 describe('reading store', () => {
@@ -64,6 +64,28 @@ describe('reading store：文件、章节、跳章', () => {
     expect(store.timeline.value.some((i) => i.type === 'divider' && i.chapterId === target)).toBe(true)
     expect(store.takeScrollTarget()).toBe(target)
     expect(store.takeScrollTarget()).toBeNull()
+    scope.stop()
+  })
+})
+
+describe('reading store：选择指令', () => {
+  it('速度、停没停跟着 reader；发消息跳了章返回那一章的 id，没跳是 null', async () => {
+    const { db, bookId, chapters, reader, settle } = await setup(THREE)
+    const scope = effectScope()
+    const store = scope.run(() => makeReading(reader))!
+    await store.open(bookId)
+    expect(store.speed.value).toBe(TEST_SPEED)
+    expect(store.paused.value).toBe(false)
+
+    await store.send('@所有人 快点')
+    await store.send('@所有人 停')
+    await settle()
+    expect(store.speed.value).toBe(TEST_SPEED + 1)
+    expect(store.paused.value).toBe(true)
+
+    await fillBatch(db, chapters[1]!.id, 0, ['下雨了。'])
+    expect(await store.send('@所有人 2')).toBe(chapters[1]!.id)
+    expect(await store.send('好看')).toBeNull()
     scope.stop()
   })
 })

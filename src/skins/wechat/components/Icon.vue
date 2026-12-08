@@ -454,6 +454,12 @@ const ICONS: Record<string, Def> = {
     sw: 1.5,
     body: '<rect x="6.500" y="3" width="11" height="18" rx="2"/><path d="M12 7v7M9.300 11.500L12 14.200l2.700-2.700M10.500 18h3"/>',
   },
+  // "选择指令"里的指令图标（设计文档 6.8）：继续 ▷、快点和慢点是表盘、停 ⏸、跳章是书签
+  'cmd-play': { vb: 24, mode: 'stroke', sw: 1.5, body: '<path d="M8 5.500v13l10.500-6.500z"/>' },
+  'cmd-fast': { vb: 24, mode: 'stroke', sw: 1.5, body: '<path d="M4 17a8 8 0 0116 0"/><path d="M12 17l4.500-5"/>' },
+  'cmd-slow': { vb: 24, mode: 'stroke', sw: 1.5, body: '<path d="M4 17a8 8 0 0116 0"/><path d="M12 17L7.500 12"/>' },
+  'cmd-pause': { vb: 24, mode: 'stroke', sw: 1.8, body: '<path d="M9 6v12M15 6v12"/>' },
+  'cmd-jump': { vb: 24, mode: 'stroke', sw: 1.5, body: '<path d="M7 4h10v16l-5-4-5 4z"/>' },
 }
 
 const props = withDefaults(defineProps<{ name: string; size?: number }>(), { size: 24 })

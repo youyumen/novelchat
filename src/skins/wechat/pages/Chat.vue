@@ -3,9 +3,10 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { formatChatTime } from '../../../core/read/fakeTime'
-import { patText } from '../../../core/read/input'
+import { commandText, patText, type PickCommand } from '../../../core/read/input'
 import type { TimelineItem } from '../../../engine/timeline'
 import { useReadingStore } from '../../../stores/reading'
+import AtCommands from '../components/AtCommands.vue'
 import Icon from '../components/Icon.vue'
 import InputBar from '../components/InputBar.vue'
 import MessageRow from '../components/MessageRow.vue'
@@ -21,6 +22,30 @@ const reading = useReadingStore()
 const route = useRoute()
 const router = useRouter()
 const bookId = computed(() => String(route.params.bookId ?? ''))
+
+/** 打"@"弹出的"选择指令"（设计文档 6.8）；弹着的时候算打字暂停 */
+const atOpen = ref(false)
+const inputBar = ref<InstanceType<typeof InputBar> | null>(null)
+/** 输入框的打字暂停：列表弹着时输入框没有焦点，也还是暂停 */
+function onTyping(on: boolean): void {
+  reading.setTyping(on || atOpen.value)
+}
+function openAt(): void {
+  atOpen.value = true
+  reading.setTyping(true)
+  inputBar.value?.blur()
+}
+/** 收起：输入框里的"@"留着，键盘弹回来 */
+function closeAt(): void {
+  atOpen.value = false
+  inputBar.value?.focus()
+}
+/** 点了一行：填进输入框，键盘弹回来，不自动发 */
+function pickCommand(command: PickCommand): void {
+  atOpen.value = false
+  const { text, caret } = commandText(command)
+  void inputBar.value?.fill(text, caret)
+}
 const ready = computed(() => reading.bookId === bookId.value)
 const items = computed<TimelineItem[]>(() => (ready.value ? reading.timeline : []))
 const title = computed(() => `${reading.groupName}(${reading.members.length + 1})`)
@@ -148,9 +173,12 @@ function jumpToUnread(): void {
 }
 
 async function send(text: string): Promise<void> {
-  await reading.send(text)
+  const jumped = await reading.send(text)
   await nextTick()
-  scrollToEnd(items.value.length - 1)
+  // 打字跳章：那一章的分隔条贴着顶上（和章节列表跳章一样）；别的消息滚到最底
+  const divider = jumped === null ? -1 : items.value.findIndex((i) => i.type === 'divider' && i.chapterId === jumped)
+  if (divider >= 0) scrollToEnd(divider, 'start')
+  else scrollToEnd(items.value.length - 1)
 }
 </script>
 
@@ -191,12 +219,14 @@ async function send(text: string): Promise<void> {
       </div>
       <NewMessages v-if="ready && reading.unread.count > 0" :count="reading.unread.count" @click="jumpToUnread" />
     </div>
-    <InputBar @send="send" @typing="reading.setTyping" />
+    <InputBar ref="inputBar" @send="send" @typing="onTyping" @at="openAt" />
+    <AtCommands v-if="atOpen" :speed="reading.speed" :paused="reading.paused" @pick="pickCommand" @close="closeAt" />
   </div>
 </template>
 
 <style scoped>
 .page {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;

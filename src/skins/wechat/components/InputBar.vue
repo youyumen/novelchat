@@ -5,8 +5,9 @@ import Icon from './Icon.vue'
 /**
  * 群聊底部输入栏：语音、输入框、表情、⊕；输入框有字时 ⊕ 换成绿色"发送"。回车发送，Shift+回车换行。
  * typing：点开输入框、打字时 true，发出去、输入框收起时 false（群聊用它暂停发消息，设计文档 6.6）
+ * at：打字以后输入框里整条正好是一个"@"（群聊页弹"选择指令"，设计文档 6.8；私聊页不接）
  */
-const emit = defineEmits<{ send: [text: string]; typing: [on: boolean] }>()
+const emit = defineEmits<{ send: [text: string]; typing: [on: boolean]; at: [] }>()
 const text = ref('')
 const box = ref<HTMLTextAreaElement | null>(null)
 const hasText = computed(() => text.value.trim().length > 0)
@@ -23,7 +24,32 @@ function grow(): void {
 function onInput(): void {
   grow()
   if (hasText.value) emit('typing', true)
+  if (text.value === '@') emit('at')
 }
+
+/**
+ * 换成这段字，光标放在第 caret 个字后面（不给就放最后），拉起键盘（点了"选择指令"里的一行）。
+ * 先在点击里同步 focus：安卓 WebView 里等一帧再 focus 可能不弹键盘
+ */
+async function fill(value: string, caret = value.length): Promise<void> {
+  text.value = value
+  box.value?.focus()
+  await nextTick()
+  grow()
+  box.value?.setSelectionRange(caret, caret)
+}
+/** 拉起键盘，光标放在最后（"选择指令"收起时） */
+function focus(): void {
+  const el = box.value
+  if (!el) return
+  el.focus()
+  el.setSelectionRange(el.value.length, el.value.length)
+}
+/** 收起键盘（弹出"选择指令"时） */
+function blur(): void {
+  box.value?.blur()
+}
+defineExpose({ fill, focus, blur })
 
 async function send(): Promise<void> {
   if (!hasText.value) return
