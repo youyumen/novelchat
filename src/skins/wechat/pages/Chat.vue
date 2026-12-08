@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { formatChatTime } from '../../../core/read/fakeTime'
+import { patText } from '../../../core/read/input'
 import type { TimelineItem } from '../../../engine/timeline'
 import { useReadingStore } from '../../../stores/reading'
 import Icon from '../components/Icon.vue'
@@ -129,6 +130,8 @@ watch(() => reading.timeline, () => {
   scheduleCheck()
 })
 onUnmounted(() => clearTimeout(checkTimer))
+// 离开群聊页：打字暂停一定结束（输入框跟着页面没了，不会再发 typing false）
+onUnmounted(() => reading.setTyping(false))
 
 // 点分隔条：临时显示章节名
 const titleShown = ref<string | null>(null)
@@ -175,18 +178,20 @@ async function send(text: string): Promise<void> {
             <TipLine v-else-if="item.type === 'join'">你邀请"{{ reading.character(item.characterId)?.name ?? '' }}"加入了群聊</TipLine>
             <TipLine v-else-if="item.type === 'gap'">{{ formatChatTime(item.time, now) }}</TipLine>
             <TipLine v-else-if="item.message.kind === 'rename'">你修改群名为“{{ item.message.text }}”</TipLine>
+            <TipLine v-else-if="item.message.kind === 'pat'">{{ patText(item.message.targetId === 'me' ? null : item.message.text) }}</TipLine>
             <MessageRow
               v-else
               :message="item.message"
               :speaker="item.message.speakerId ? reading.character(item.message.speakerId) : undefined"
               @retry="reading.retry(item.message.id)"
+              @pat="reading.pat(item.message.kind === 'mine' ? 'me' : item.message.speakerId)"
             />
           </div>
         </div>
       </div>
       <NewMessages v-if="ready && reading.unread.count > 0" :count="reading.unread.count" @click="jumpToUnread" />
     </div>
-    <InputBar @send="send" />
+    <InputBar @send="send" @typing="reading.setTyping" />
   </div>
 </template>
 

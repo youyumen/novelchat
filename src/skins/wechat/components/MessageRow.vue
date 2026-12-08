@@ -5,27 +5,42 @@ import type { CharacterRow, MessageRow } from '../../../db/schema'
 import { characterAvatar, MY_AVATAR, SOMEONE_AVATAR } from '../avatar'
 import Icon from './Icon.vue'
 
-/** 群聊里的一条消息：左边是人物（头像、名字、气泡），右边是你（气泡、头像，可能带转圈或红色感叹号） */
+/**
+ * 群聊里的一条消息：左边是人物（头像、名字、气泡），右边是你（气泡、头像，可能带转圈或红色感叹号）。
+ * 双击头像（0.3 秒内点两下）是拍一拍，发 pat；单击没反应
+ */
 const props = defineProps<{ message: MessageRow; speaker?: CharacterRow }>()
-defineEmits<{ retry: [] }>()
+const emit = defineEmits<{ retry: []; pat: [] }>()
 
 const mine = computed(() => props.message.kind === 'mine')
 const text = computed(() => bubbleText(props.message))
 const name = computed(() => props.speaker?.name ?? '某人')
 const avatar = computed(() => (props.speaker ? characterAvatar(props.speaker) : SOMEONE_AVATAR))
+
+const DOUBLE_TAP_MS = 300
+let lastTap = 0
+function tapAvatar(): void {
+  const now = Date.now()
+  if (now - lastTap <= DOUBLE_TAP_MS) {
+    lastTap = 0
+    emit('pat')
+  } else {
+    lastTap = now
+  }
+}
 </script>
 
 <template>
   <div v-if="mine" class="msg mine">
     <div class="state">
       <Icon v-if="message.sendState === 'sending'" class="spin" name="spinner" :size="16" />
-      <button v-else-if="message.sendState === 'failed'" class="failed" type="button" @click="$emit('retry')">!</button>
+      <button v-else-if="message.sendState === 'failed'" class="failed" type="button" @click="emit('retry')">!</button>
     </div>
     <div class="bubble">{{ text }}</div>
-    <img class="av" :src="MY_AVATAR" alt="" />
+    <img class="av" :src="MY_AVATAR" alt="" @click="tapAvatar" />
   </div>
   <div v-else class="msg">
-    <img class="av" :src="avatar" alt="" />
+    <img class="av" :src="avatar" alt="" @click="tapAvatar" />
     <div class="col">
       <div class="who">{{ name }}</div>
       <div class="bubble">{{ text }}</div>
@@ -50,6 +65,7 @@ const avatar = computed(() => (props.speaker ? characterAvatar(props.speaker) : 
   height: 40px;
   border-radius: 4px;
   object-fit: cover;
+  touch-action: manipulation; /* 双击是拍一拍，不放大页面 */
 }
 .col {
   min-width: 0;

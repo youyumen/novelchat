@@ -53,6 +53,10 @@ export function makeReading(reader: Reader) {
     character: (id: string) => reader.character(id),
     open: (id: string) => reader.open(id),
     send: (text: string) => reader.send(text),
+    /** 点开输入框、打字时 true，发出去、输入框收起时 false：打字时先不按速度发 */
+    setTyping: (on: boolean) => reader.setTyping(on),
+    /** 双击头像拍一拍：target 是人物 id，你自己是 'me'，某人是 null；没停就停，停着就继续 */
+    pat: (target: string | null) => reader.pat(target),
     /** 改群名（计划 8）：只改打开着的这本书 */
     rename: (id: string, name: string) => reader.rename(id, name),
     retry: (messageId: number) => reader.retry(messageId),
