@@ -125,7 +125,7 @@ describe('选择指令', () => {
 
 describe('headingLabel', () => {
   it('取出标题里"第X章""第X话""序章"这部分，去掉"正文"和空白', () => {
-    expect(headingLabel('第一话3000「难道是：异世界」')).toBe('第一话')
+    expect(headingLabel('第一话\u3000「难道是：异世界」')).toBe('第一话')
     expect(headingLabel('正文 第 3 章 夜谈')).toBe('第3章')
     expect(headingLabel('序章')).toBe('序章')
   })

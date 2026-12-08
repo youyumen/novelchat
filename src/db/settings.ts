@@ -10,7 +10,7 @@ export async function getSettings(db: NovelDb): Promise<SettingsRow> {
   return saved ? { ...saved, sendSpeed: normalizeSpeed(saved.sendSpeed) } : structuredClone(DEFAULT_SETTINGS)
 }
 
-/** 存消息速度（发"快点""慢点"时） */
+/** 存消息速度（发"@所有人 快点""@所有人 慢点"时） */
 export async function saveSendSpeed(db: NovelDb, sendSpeed: SendSpeed): Promise<void> {
   await db.transaction('rw', db.settings, async () => {
     await db.settings.put({ ...(await getSettings(db)), sendSpeed })

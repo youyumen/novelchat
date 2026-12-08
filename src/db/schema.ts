@@ -20,7 +20,7 @@ export interface BookRow {
   readPosition: ReadPosition | null
   /** 正在发的那一章；排在它后面的章节先不显示（设计文档 6.7） */
   activeChapterId: string
-  /** 发“停”或者拍一拍停着（设计文档 6.6）；没有就是没停 */
+  /** 发“@所有人 停”或者拍一拍停着（设计文档 6.6）；没有就是没停 */
   paused?: true
   /** 聊天列表的时间和排序 */
   lastReadAt: number

@@ -92,7 +92,7 @@ export class Reader {
     return this.speedNow
   }
 
-  /** 打开着的书是不是停着（发了"停"或者拍一拍，设计文档 6.6） */
+  /** 打开着的书是不是停着（发了"@所有人 停"或者拍一拍，设计文档 6.6） */
   get paused(): boolean {
     return this.book?.paused === true
   }

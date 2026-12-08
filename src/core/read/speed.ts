@@ -31,7 +31,7 @@ export function shiftSpeed(speed: SendSpeed, step: 1 | -1): SendSpeed {
   return Math.min(INSTANT, Math.max(0, speed + step))
 }
 
-/** 发"快点""慢点"以后小助手回的话（需求 READ-23）：before 是原来的档位，after 是换好的 */
+/** 发"@所有人 快点""@所有人 慢点"以后小助手回的话（需求 READ-23）：before 是原来的档位，after 是换好的 */
 export function speedReply(before: SendSpeed, after: SendSpeed, step: 1 | -1): string {
   if (after === before) return step === 1 ? '已经最快了' : `已经最慢了，每 ${SPEED_SECONDS[0]} 秒一条`
   if (after === INSTANT) return '收到，现在有就马上发'
