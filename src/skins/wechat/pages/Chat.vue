@@ -16,7 +16,8 @@ import NewMessages from '../components/NewMessages.vue'
 import TipLine from '../components/TipLine.vue'
 
 /**
- * 群聊（设计文档第 7 节、计划 4 设计第 4 节）：长列表只渲染屏幕上的；新消息加在下面，屏幕不动；
+ * 群聊（设计文档第 7 节、计划 4 设计第 4 节）：长列表只渲染屏幕上的；新消息加在下面，
+ * 停在最底就跟着往下走，不在最底屏幕不动（设计文档 6.6"屏幕怎么动"，照真微信）；
  * 滚动停下、或者聊天记录变了 300 毫秒后，记下屏幕上最后一条完整显示的消息，看到的人物算进群。
  */
 const reading = useReadingStore()
@@ -89,9 +90,37 @@ const indexOfDivider = (chapterId: string | null): number =>
 const indexOfMessage = (id: number | null): number =>
   id === null ? -1 : items.value.findIndex((i) => (i.type === 'message' || i.type === 'gap') && i.message.id === id)
 
+/**
+ * 停在最底（最后一条整条露出来）：新消息来了屏幕跟着往下走，不出"N 条新消息"。
+ * 你往上滑了就是 false，滑回最底又是 true。滚到最后一条时下面还留着 paddingEnd 那 8 像素，所以离底 16 像素以内都算。
+ * 程序自己滚的那一小会儿（autoUntil 之前）不按位置算，等滚完再看一次
+ */
+const BOTTOM_SLACK = 16
+const AUTO_SCROLL_MS = 250
+const stuck = ref(false)
+let autoUntil = 0
+let stuckTimer: ReturnType<typeof setTimeout> | undefined
+function updateStuck(): void {
+  const el = scrollEl.value
+  if (el) stuck.value = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK
+}
+function settleStuck(): void {
+  clearTimeout(stuckTimer)
+  stuckTimer = setTimeout(updateStuck, Math.max(0, autoUntil - performance.now()) + 16)
+}
+function onScroll(): void {
+  scheduleCheck()
+  if (performance.now() < autoUntil) settleStuck()
+  else updateStuck()
+}
+onUnmounted(() => clearTimeout(stuckTimer))
+
 /** 滚到第 index 项贴着屏幕底部（end）或者顶上（start）；高度量好以后再滚两次，保证准 */
 function scrollToEnd(index: number, align: 'start' | 'end' = 'end'): void {
   if (index < 0) return
+  stuck.value = align === 'end' && index === items.value.length - 1
+  autoUntil = performance.now() + AUTO_SCROLL_MS
+  settleStuck()
   const go = () => virtualizer.value.scrollToIndex(index, { align })
   go()
   requestAnimationFrame(() => {
@@ -129,6 +158,7 @@ watch(
     if (divider >= 0) scrollToEnd(divider, 'start')
     else if (at >= 0) scrollToEnd(at)
     else if (scrollEl.value) scrollEl.value.scrollTop = 0
+    settleStuck() // 消息少、一屏放得下时没有滚动，也要看一次是不是在最底
     scheduleCheck()
   },
   { immediate: true },
@@ -156,10 +186,37 @@ function checkScreen(): void {
   if (last) void reading.savePosition(last.id)
   if (seen.size > 0) void reading.markSeen([...seen])
 }
-watch(() => reading.timeline, () => {
+/** 上一次聊天记录的最后一项（认出哪些是新来的） */
+let lastKey = ''
+watch(() => reading.timeline, async () => {
   now.value = Date.now()
   scheduleCheck()
+  const before = lastKey
+  lastKey = keyOf(items.value[items.value.length - 1])
+  // stuck 还是变之前的：新消息进来不会触发滚动事件
+  if (!stuck.value || sending || !initialized.value) return
+  await nextTick()
+  follow(before)
 })
+
+/**
+ * 停在最底时来了新消息：跟着滚到最底。一次来的超过一屏（比如发"继续"以后一批马上全部发出来），
+ * 滚到最底会把第一条新的顶出屏幕：这时把它放在顶上，剩下的看"N 条新消息"（设计文档 6.6）
+ */
+function follow(before: string): void {
+  const last = items.value.length - 1
+  if (last < 0) return
+  const first = items.value.findIndex((item) => keyOf(item) === before) + 1
+  if (first > 0 && first <= last) {
+    const toEnd = virtualizer.value.getOffsetForIndex(last, 'end')?.[0]
+    const toFirst = virtualizer.value.getOffsetForIndex(first, 'start')?.[0]
+    if (toEnd !== undefined && toFirst !== undefined && toEnd > toFirst) {
+      scrollToEnd(first, 'start')
+      return
+    }
+  }
+  scrollToEnd(last)
+}
 onUnmounted(() => clearTimeout(checkTimer))
 // 离开群聊页：打字暂停一定结束（输入框跟着页面没了，不会再发 typing false）
 onUnmounted(() => reading.setTyping(false))
@@ -178,13 +235,22 @@ function jumpToUnread(): void {
   scrollToEnd(indexOfMessage(reading.unread.lastId))
 }
 
+/** 你发的消息正在进群：这时不跟着滚，发完自己滚（不然打字跳章会先滚到最底再滚回来） */
+let sending = false
 async function send(text: string): Promise<void> {
-  const jumped = await reading.send(text)
-  await nextTick()
-  // 打字跳章：那一章的分隔条贴着顶上（和章节列表跳章一样）；别的消息滚到最底
-  const divider = indexOfDivider(jumped)
-  if (divider >= 0) scrollToEnd(divider, 'start')
-  else scrollToEnd(items.value.length - 1)
+  sending = true
+  const before = keyOf(items.value[items.value.length - 1])
+  try {
+    const jumped = await reading.send(text)
+    await nextTick()
+    // 打字跳章：那一章的分隔条贴着顶上（和章节列表跳章一样）；别的消息滚到最底，
+    // 后面跟着一下子来了超过一屏（"继续"马上发出来的）时，你这条放在顶上
+    const divider = indexOfDivider(jumped)
+    if (divider >= 0) scrollToEnd(divider, 'start')
+    else follow(before)
+  } finally {
+    sending = false
+  }
 }
 </script>
 
@@ -196,7 +262,7 @@ async function send(text: string): Promise<void> {
       </template>
     </NavBar>
     <div class="body">
-      <div ref="scrollEl" class="scroll" @scroll.passive="scheduleCheck">
+      <div ref="scrollEl" class="scroll" @scroll.passive="onScroll">
         <div class="inner" :style="{ height: `${virtualizer.getTotalSize()}px` }">
           <div
             v-for="{ row, item } in rows"
@@ -225,7 +291,7 @@ async function send(text: string): Promise<void> {
           </div>
         </div>
       </div>
-      <NewMessages v-if="ready && reading.unread.count > 0" :count="reading.unread.count" @click="jumpToUnread" />
+      <NewMessages v-if="ready && !stuck && reading.unread.count > 0" :count="reading.unread.count" @click="jumpToUnread" />
     </div>
     <InputBar ref="inputBar" @send="send" @typing="onTyping" @at="openAt" />
     <AtCommands v-if="atOpen" :speed="reading.speed" :paused="reading.paused" @pick="pickCommand" @close="closeAt" />
