@@ -1,4 +1,4 @@
-import type { BookRow, ChapterRow, CharacterRow, DmRow, FriendRow, MessageRow, UsageRow } from '../../src/db/schema'
+import type { BookRow, ChapterRow, CharacterRow, DmRow, FriendRow, ImageRow, MessageRow, UsageRow } from '../../src/db/schema'
 
 /** 备份测试用的假行（计划 10）：一本书 = 书、一章、旁白、一条消息 */
 
@@ -71,3 +71,13 @@ export const usage = (at: number, chapterId: string, id = 1): UsageRow => ({
 
 /** 一整本书的四种行 */
 export const wholeBook = (id: string) => ({ book: book(id), chapter: chapter(id), narrator: narrator(id), message: message(id) })
+
+/** 书 bookId 的第 no 张插图（计划 12）：图片就是 bytes 这几个字节 */
+export const image = (bookId: string, no: number, bytes = [no, 1, 2]): ImageRow => ({
+  bookId,
+  no,
+  data: new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
+  type: 'image/png',
+  width: 100,
+  height: 50,
+})

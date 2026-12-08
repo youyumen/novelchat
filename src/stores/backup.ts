@@ -12,7 +12,7 @@ import { useWalletStore } from './wallet'
 export interface BackupDeps {
   db: NovelDb
   /** 存成文件、弹分享面板（App 里是 platform/shareFile） */
-  share: (name: string, text: string) => Promise<void>
+  share: (name: string, data: Uint8Array) => Promise<void>
   appVersion: string
   now?: () => number
   /** 恢复好以后刷新聊天列表、朋友、账单 */
@@ -27,13 +27,13 @@ export function makeBackupStore(deps: BackupDeps) {
   async function backup(): Promise<'empty' | 'shared'> {
     const out = await exportBackup(deps.db, now(), deps.appVersion)
     if (!out) return 'empty'
-    await deps.share(out.fileName, out.text)
+    await deps.share(out.fileName, out.data)
     return 'shared'
   }
 
   /** 读选好的文件，算出要补哪些行（还不写） */
-  async function check(file: { text(): Promise<string> }): Promise<RestoreCheck> {
-    return prepareRestore(deps.db, await file.text())
+  async function check(file: { arrayBuffer(): Promise<ArrayBuffer> }): Promise<RestoreCheck> {
+    return prepareRestore(deps.db, new Uint8Array(await file.arrayBuffer()))
   }
 
   /** 写进去，再刷新用到这些数据的页面 */

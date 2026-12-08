@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { existingKeys, readAllForBackup, writeRestore } from '../../src/db/backup'
-import { makeBackup, planRestore } from '../../src/db/backupFile'
+import { imagePath, makeBackup, planRestore } from '../../src/db/backupFile'
 import type { NovelDb } from '../../src/db/schema'
 import { addCard } from '../../src/db/cards'
 import { DEFAULT_AI } from '../../src/core/ai/chat'
 import { freshDb } from './fresh'
-import { dm, friend, usage, wholeBook } from './backupRows'
+import { dm, friend, image, usage, wholeBook } from './backupRows'
 
 async function fill(db: NovelDb) {
   const b = wholeBook('b1')
@@ -16,18 +16,23 @@ async function fill(db: NovelDb) {
   await db.friends.add(friend('f1'))
   await db.dms.add(dm('f1', 10, '在吗'))
   await db.usage.add(usage(20, 'b1-c1'))
+  await db.images.add(image('b1', 0, [7, 7, 7]))
 }
+
+/** 备份里的图片，像从 zip 里读出来的一样（计划 12） */
+const filesOf = async (tables: Awaited<ReturnType<typeof readAllForBackup>>) =>
+  new Map(await Promise.all(tables.images.map(async (i) => [imagePath(i.bookId, i.no), new Uint8Array(await i.data.arrayBuffer())] as const)))
 
 /** 去掉自动编号，方便比较 */
 const noIds = <T extends { id: number }>(rows: T[]) => rows.map(({ id: _id, ...rest }) => rest)
 
 describe('备份和恢复的读写（计划 10）', () => {
-  it('readAllForBackup 读出七张表，不读设置（银行卡的 Key 不进备份）', async () => {
+  it('readAllForBackup 读出七张表和插图，不读设置（银行卡的 Key 不进备份）', async () => {
     const db = freshDb()
     await fill(db)
     await addCard(db, { ...DEFAULT_AI, apiKey: 'sk-secret' }, 0)
     const tables = await readAllForBackup(db)
-    expect(Object.keys(tables).sort()).toEqual(['books', 'chapters', 'characters', 'dms', 'friends', 'messages', 'usage'])
+    expect(Object.keys(tables).sort()).toEqual(['books', 'chapters', 'characters', 'dms', 'friends', 'images', 'messages', 'usage'])
     expect(tables.books.map((b) => b.id)).toEqual(['b1'])
     expect(tables.messages).toHaveLength(1)
     expect(JSON.stringify(tables)).not.toContain('sk-secret')
@@ -40,8 +45,10 @@ describe('备份和恢复的读写（计划 10）', () => {
     const file = makeBackup(before, '1.0.7', 1)
 
     const to = freshDb()
-    await writeRestore(to, planRestore(JSON.parse(JSON.stringify(file)), await existingKeys(to)))
+    await writeRestore(to, planRestore(JSON.parse(JSON.stringify(file)), await existingKeys(to), await filesOf(before)))
     const after = await readAllForBackup(to)
+    expect(after.images.map(({ data: _d, ...meta }) => meta)).toEqual(before.images.map(({ data: _d, ...meta }) => meta))
+    expect([...new Uint8Array(await after.images[0]!.data.arrayBuffer())]).toEqual([7, 7, 7])
     expect(after.books).toEqual(before.books)
     expect(after.chapters).toEqual(before.chapters)
     expect(after.characters).toEqual(before.characters)

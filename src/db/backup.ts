@@ -1,10 +1,10 @@
-import { dmKey, usageKey, type BackupData, type BackupTables, type ExistingKeys } from './backupFile'
+import { dmKey, usageKey, type BackupTables, type ExistingKeys, type RestorePlan } from './backupFile'
 import type { DmRow, MessageRow, NovelDb, UsageRow } from './schema'
 
-/** 备份要的七张表（不含设置表：银行卡的 Key 不进备份） */
-const tablesOf = (db: NovelDb) => [db.books, db.chapters, db.characters, db.messages, db.friends, db.dms, db.usage]
+/** 备份要的七张表和插图表（不含设置表：银行卡的 Key 不进备份） */
+const tablesOf = (db: NovelDb) => [db.books, db.chapters, db.characters, db.messages, db.friends, db.dms, db.usage, db.images]
 
-/** 一个只读事务里读出七张表，读到的是同一时刻的数据 */
+/** 一个只读事务里读出七张表和插图，读到的是同一时刻的数据 */
 export function readAllForBackup(db: NovelDb): Promise<BackupTables> {
   return db.transaction('r', tablesOf(db), async () => ({
     books: await db.books.toArray(),
@@ -14,6 +14,7 @@ export function readAllForBackup(db: NovelDb): Promise<BackupTables> {
     friends: await db.friends.toArray(),
     dms: await db.dms.toArray(),
     usage: await db.usage.toArray(),
+    images: await db.images.toArray(),
   }))
 }
 
@@ -28,7 +29,7 @@ export function existingKeys(db: NovelDb): Promise<ExistingKeys> {
 }
 
 /** 一个读写事务里把要补的行都写进去：要么全写进去，要么一条都不写。消息、私聊、账单让数据库重新编号 */
-export async function writeRestore(db: NovelDb, plan: BackupData): Promise<void> {
+export async function writeRestore(db: NovelDb, plan: Omit<RestorePlan, 'newBooks' | 'hasOthers'>): Promise<void> {
   await db.transaction('rw', tablesOf(db), async () => {
     await db.books.bulkAdd(plan.books)
     await db.chapters.bulkAdd(plan.chapters)
@@ -37,5 +38,6 @@ export async function writeRestore(db: NovelDb, plan: BackupData): Promise<void>
     await db.friends.bulkAdd(plan.friends)
     await db.dms.bulkAdd(plan.dms as DmRow[])
     await db.usage.bulkAdd(plan.usage as UsageRow[])
+    await db.images.bulkAdd(plan.images)
   })
 }
