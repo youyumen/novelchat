@@ -64,6 +64,8 @@ export interface CharacterRow {
   isNarrator: boolean
   /** 他的第一条消息在屏幕上出现过（防剧透，计划 3 用） */
   seen: boolean
+  /** 第一次出场时名字只是称呼（少年、老者），记下这个称呼；名字还是它时，有了真名就改用真名（2026-12-12，不建索引，不用升数据库版本） */
+  titleName?: string
 }
 
 /**

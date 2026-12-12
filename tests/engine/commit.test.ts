@@ -51,6 +51,22 @@ describe('commitBatch', () => {
     expect(await db.chapters.get(chapterId)).toMatchObject({ doneBatches: [0], status: 'pending', rawFallback: false })
   })
 
+  it('用称呼当名字的新人物，记下这个称呼', async () => {
+    const { db, bookId, chapterId, narratorId } = await setup()
+    const result: BatchResult = {
+      kind: 'ai',
+      output: {
+        newCharacters: [{ id: 'p1', name: '少年', aliases: [], isNarrator: false, titleName: '少年' }],
+        characterUpdates: [],
+        messages: [say('走吧。', 'p1', 'dialogue'), say('后', narratorId)],
+      },
+    }
+    await commitBatch(db, chapterId, 0, result)
+    expect(await db.characters.get('p1')).toEqual({
+      id: 'p1', bookId, name: '少年', aliases: [], colorIndex: 0, isNarrator: false, seen: false, titleName: '少年',
+    })
+  })
+
   it('后面的批可以先存；每批都好了章节才算 done；按原文发的记下来', async () => {
     const { db, chapterId, narratorId } = await setup()
     await commitBatch(db, chapterId, 1, { kind: 'fallback', messages: [say('后', narratorId)] })

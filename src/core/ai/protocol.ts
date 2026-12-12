@@ -1,6 +1,8 @@
 export interface AiCharacter {
   name: string
   aliases: string[]
+  /** name 只是称呼（少年、老者），不是真名；只在第一次出场时有用（2026-12-12） */
+  title?: true
 }
 
 export interface AiMessage {
@@ -45,7 +47,8 @@ export function parseAiResult(raw: string): ParseResult {
     const c = asRecord(item)
     if (!c || !isText(c.name)) return fail('有人物没有名字')
     const aliases = Array.isArray(c.aliases) ? c.aliases.filter(isText) : []
-    characters.push({ name: c.name as string, aliases })
+    // title 只认 true，别的值当没写，不算不合格
+    characters.push(c.title === true ? { name: c.name as string, aliases, title: true } : { name: c.name as string, aliases })
   }
 
   if (!Array.isArray(obj.messages)) return fail('没有 messages')

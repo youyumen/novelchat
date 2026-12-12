@@ -39,18 +39,21 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
     // 拿不准时宁可分成两个人（第二版能手动合并），不把两个人并成一个（并了拆不开）
     const found = names.map(byName).find((c) => c !== undefined) ?? byAlias(ac.name)
     const target: CharacterRef = found ?? { id: newId(), name: ac.name, aliases: [], isNarrator: false }
+    if (!found && ac.title) target.titleName = ac.name
     for (const n of names) if (lookup(n) === undefined && n !== target.name && !target.aliases.includes(n)) target.aliases.push(n) // 别人已经有的名字不能拿走
     if (!found) {
       people.push(target)
       newCharacters.push(target)
     }
   }
-  // "主角"是 AI 看不出第一人称的"我"叫什么时的临时叫法：有了真名就改用真名，"主角"留作别名，AI 以后写"主角"也认得
+  // "主角"是 AI 看不出第一人称的"我"叫什么时的临时叫法，"少年""老者"这种是还不知道名字时的称呼（第一次出场时 AI 标了 title）：
+  // 有了真名（别名）就改用真名，原来的叫法留作别名，AI 以后这么写也认得。改过一次，名字不再是那个称呼，就不会再改
   for (const c of people) {
-    if (c.name !== PROTAGONIST || c.aliases.length === 0) continue
+    const placeholder = c.name === PROTAGONIST || (c.titleName !== undefined && c.name === c.titleName)
+    if (!placeholder || c.aliases.length === 0) continue
     const [realName, ...rest] = c.aliases
+    c.aliases = [c.name, ...rest]
     c.name = realName!
-    c.aliases = [PROTAGONIST, ...rest]
   }
   const characterUpdates = people
     .filter((c) => {

@@ -30,6 +30,8 @@ export interface CharacterRef {
   name: string
   aliases: string[]
   isNarrator: boolean
+  /** 第一次出场时 AI 说名字只是称呼（少年、老者），记下这个称呼；名字还是它时，有了别名就改用第一个别名（2026-12-12） */
+  titleName?: string
 }
 
 /** core 生成的消息草稿；存进数据库时再补上 id、chapterId、seq */

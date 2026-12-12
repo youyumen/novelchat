@@ -160,6 +160,46 @@ describe('mergeResult', () => {
     expect(mergeResult(splitUnits('“走吧。”'), unnamed, [NARRATOR], idMaker()).newCharacters[0]!.name).toBe('主角')
   })
 
+  it('用称呼当名字的新人物（title）：记下这个称呼；有了别名就改用第一个别名，称呼留作别名；之后不再改', () => {
+    const units = splitUnits('“走吧。”')
+    const first: AiResult = { characters: [{ name: '少年', aliases: [], title: true }], messages: [{ u: [1], k: 'd', s: '少年' }] }
+    const born = mergeResult(units, first, [NARRATOR], idMaker())
+    expect(born.newCharacters).toEqual([{ id: 'c2', name: '少年', aliases: [], isNarrator: false, titleName: '少年' }])
+
+    const boy = born.newCharacters[0]!
+    const named: AiResult = { characters: [{ name: '少年', aliases: ['希露弗', '露菲'] }], messages: [{ u: [1], k: 'd', s: '少年' }] }
+    const out = mergeResult(units, named, [NARRATOR, boy], idMaker())
+    expect(out.characterUpdates).toEqual([{ id: 'c2', name: '希露弗', aliases: ['少年', '露菲'] }])
+    expect(out.messages[0]!.speakerId).toBe('c2')
+
+    const renamed: CharacterRef = { ...boy, name: '希露弗', aliases: ['少年', '露菲'] }
+    const later: AiResult = { characters: [{ name: '希露弗', aliases: ['希露菲'] }], messages: [{ u: [1], k: 'd', s: '少年' }] }
+    const again = mergeResult(units, later, [NARRATOR, renamed], idMaker())
+    expect(again.characterUpdates).toEqual([{ id: 'c2', name: '希露弗', aliases: ['少年', '露菲', '希露菲'] }])
+    expect(again.messages[0]!.speakerId).toBe('c2')
+  })
+
+  it('新人物第一次出场就带着 title 和真名：直接用真名', () => {
+    const result: AiResult = { characters: [{ name: '黑衣人', aliases: ['陈默'], title: true }], messages: [{ u: [1], k: 'd', s: '黑衣人' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR], idMaker())
+    expect(out.newCharacters).toEqual([{ id: 'c2', name: '陈默', aliases: ['黑衣人'], isNarrator: false, titleName: '黑衣人' }])
+    expect(out.messages[0]!.speakerId).toBe('c2')
+  })
+
+  it('已经在人物表里的人，AI 再写 title 不算（只在第一次出场时认），名字不变', () => {
+    const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: ['小默'], isNarrator: false }
+    const result: AiResult = { characters: [{ name: '陈默', aliases: ['小默', '陈先生'], title: true }], messages: [{ u: [1], k: 'd', s: '陈默' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, chenmo], idMaker())
+    expect(out.characterUpdates).toEqual([{ id: 'c9', name: '陈默', aliases: ['小默', '陈先生'] }])
+  })
+
+  it('以前存下的人物没有记称呼：有了别名也不改名（只有"主角"会改）', () => {
+    const boy: CharacterRef = { id: 'c9', name: '少年', aliases: ['希露弗'], isNarrator: false }
+    const result: AiResult = { characters: [{ name: '少年', aliases: ['希露弗', '露菲'] }], messages: [{ u: [1], k: 'd', s: '少年' }] }
+    const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR, boy], idMaker())
+    expect(out.characterUpdates).toEqual([{ id: 'c9', name: '少年', aliases: ['希露弗', '露菲'] }])
+  })
+
   it('AI 改过的对白文字整个包在一对引号里时，去掉这对引号', () => {
     const units = splitUnits('“走吧。”')
     const wrapped: AiResult = { characters: [], messages: [{ u: [1], k: 'd', t: '“走吧。”' }] }

@@ -44,6 +44,7 @@ export async function commitBatch(db: NovelDb, chapterId: string, batch: number,
           colorIndex: people + i,
           isNarrator: false,
           seen: false,
+          ...(c.titleName === undefined ? {} : { titleName: c.titleName }),
         })),
       )
       for (const u of characterUpdates) await db.characters.update(u.id, { name: u.name, aliases: [...u.aliases] })

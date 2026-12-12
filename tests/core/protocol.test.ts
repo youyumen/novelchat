@@ -20,6 +20,24 @@ describe('parseAiResult', () => {
     })
   })
 
+  it('title（用称呼当名字）只认 true，别的值当没写', () => {
+    const raw = JSON.stringify({
+      characters: [{ name: '少年', title: true }, { name: '老周', title: 'true' }, { name: '王五', title: null }],
+      messages: [],
+    })
+    expect(parseAiResult(raw)).toEqual({
+      ok: true,
+      value: {
+        characters: [
+          { name: '少年', aliases: [], title: true },
+          { name: '老周', aliases: [] },
+          { name: '王五', aliases: [] },
+        ],
+        messages: [],
+      },
+    })
+  })
+
   it('不是 JSON', () => {
     expect(parseAiResult('好的，下面是结果')).toEqual({ ok: false, reason: 'AI 返回的不是 JSON' })
   })
