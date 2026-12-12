@@ -41,8 +41,23 @@ describe('callChat', () => {
       messages: [{ role: 'user', content: '你好' }],
       temperature: 0.2,
       stream: false,
+      thinking: { type: 'disabled' },
     })
     expect(sent[0]!.timeoutMs).toBe(180_000)
+  })
+
+  it('只对 DeepSeek 关掉思考，别家不带这个参数', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const transport: Transport = async (_url, init) => {
+      bodies.push(JSON.parse(init.body!) as Record<string, unknown>)
+      return { status: 200, text: completion('好的') }
+    }
+    const say = [{ role: 'user' as const, content: '你好' }]
+    await callChat({ ...ai, baseUrl: ' https://api.deepseek.com/v1/ ' }, say, transport)
+    await callChat({ ...ai, baseUrl: 'https://api.openai.com/v1' }, say, transport)
+    await callChat({ ...ai, baseUrl: 'https://deepseek.example.com' }, say, transport)
+    await callChat({ ...ai, baseUrl: '不是网址' }, say, transport)
+    expect(bodies.map((b) => b.thinking)).toEqual([{ type: 'disabled' }, undefined, undefined, undefined])
   })
 
   it('没填 Key 时不发请求', async () => {

@@ -87,6 +87,20 @@ export function chatUrl(baseUrl: string): string {
   return `${baseUrl.trim().replace(/\/+$/, '')}/chat/completions`
 }
 
+/**
+ * DeepSeek 的 deepseek-flash 默认先"思考"再回答：一批多花三四倍 token、多等一分钟左右
+ * （2026-12-12 实测），不思考时引号里的对白分得一样，所以关掉。别家接口可能不认这个参数，不发。
+ */
+function thinkingOff(baseUrl: string): { thinking?: { type: 'disabled' } } {
+  let host: string
+  try {
+    host = new URL(baseUrl.trim()).hostname
+  } catch {
+    return {}
+  }
+  return host === 'deepseek.com' || host.endsWith('.deepseek.com') ? { thinking: { type: 'disabled' } } : {}
+}
+
 /** 调一次 AI（OpenAI 兼容的 /chat/completions，不用流式） */
 export async function callChat(
   ai: AiSettings,
@@ -100,7 +114,7 @@ export async function callChat(
   try {
     res = await transport(chatUrl(ai.baseUrl), {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model: ai.model.trim(), messages, temperature: 0.2, stream: false }),
+      body: JSON.stringify({ model: ai.model.trim(), messages, temperature: 0.2, stream: false, ...thinkingOff(ai.baseUrl) }),
       timeoutMs,
     })
   } catch (e) {
