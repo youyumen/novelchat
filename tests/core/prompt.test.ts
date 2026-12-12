@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { interpretReply } from '../../src/core/ai/interpret'
-import { buildUserPrompt, PROMPT_EXAMPLE, SYSTEM_PROMPT } from '../../src/core/ai/prompt'
+import { buildUserPrompt, FIRST_PERSON_EXAMPLE, PROMPT_EXAMPLE, SYSTEM_PROMPT } from '../../src/core/ai/prompt'
 import { splitUnits } from '../../src/core/parse/units'
 import { LINWAN, NARRATOR } from './fixtures'
 
@@ -42,9 +42,17 @@ describe('SYSTEM_PROMPT', () => {
     expect(r.ok).toBe(true)
   })
 
+  it('第一人称的例子也能通过程序检查', () => {
+    const r = interpretReply(FIRST_PERSON_EXAMPLE.reply, splitUnits(FIRST_PERSON_EXAMPLE.source), [NARRATOR, LINWAN], () => 'c2')
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.restored).toEqual([])
+  })
+
   it('带着例子的输入和输出，要求只输出 JSON', () => {
     expect(SYSTEM_PROMPT).toContain(PROMPT_EXAMPLE.input)
     expect(SYSTEM_PROMPT).toContain(PROMPT_EXAMPLE.reply)
+    expect(SYSTEM_PROMPT).toContain(FIRST_PERSON_EXAMPLE.input)
+    expect(SYSTEM_PROMPT).toContain(FIRST_PERSON_EXAMPLE.reply)
     expect(SYSTEM_PROMPT).toContain('只输出一个 JSON 对象')
   })
 })
