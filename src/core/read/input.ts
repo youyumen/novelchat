@@ -3,28 +3,41 @@ import { INSTANT, shiftSpeed, SPEED_SECONDS, type SendSpeed } from './speed'
 
 /**
  * 你在群里发的消息是什么（设计文档 6.8）：continue 继续、faster 快点、slower 慢点、pause 停、
- * { jump } 跳到第几章（null：像跳章但没填数字）、remark 感言
+ * { jump } 跳到第几章（null：像跳章但没填数字）、redo 重来、{ redo } 第几章重来（null：没填数字；2026-12-13，AI-08）、remark 感言
  */
-export type UserInput = 'continue' | 'faster' | 'slower' | 'pause' | { jump: number | null } | 'remark'
+export type UserInput =
+  | 'continue'
+  | 'faster'
+  | 'slower'
+  | 'pause'
+  | 'redo'
+  | { jump: number | null }
+  | { redo: number | null }
+  | 'remark'
 
 /** 指令都以它开头（2026-12-08 起）；只发"继续""停"是感言 */
 export const AT_ALL = '@所有人'
 
-const COMMANDS = new Map<string, 'continue' | 'faster' | 'slower' | 'pause'>([
+const COMMANDS = new Map<string, 'continue' | 'faster' | 'slower' | 'pause' | 'redo'>([
   ['继续', 'continue'],
   ['快点', 'faster'],
   ['慢点', 'slower'],
   ['停', 'pause'],
   ['停下', 'pause'],
+  ['重来', 'redo'],
 ])
 
 /** 跳章：从、第可有可无，一个数字（阿拉伯数字、全角数字或者中文数字），章话回节段集可有可无，开始可有可无 */
 const JUMP = /^从?第?([0-9０-９]+|[零〇一二两三四五六七八九十百千]+)[章话回节段集]?(?:开始)?$/
 /** 像跳章但没填数字："从第章开始""第章" */
 const JUMP_EMPTY = /^从?第[章话回节段集]?(?:开始)?$/
+/** 第几章重来：章节号写法和跳章一样（没有"从""开始"），后面是"重来" */
+const REDO = /^第?([0-9０-９]+|[零〇一二两三四五六七八九十百千]+)[章话回节段集]?重来$/
+/** 像第几章重来但没填数字："第章重来""第重来" */
+const REDO_EMPTY = /^第[章话回节段集]?重来$/
 
 /**
- * 整条去掉首尾空白，以"@所有人"开头、后面（去掉空白）正好是继续、快点、慢点、停、停下，或者是跳章，才是指令；
+ * 整条去掉首尾空白，以"@所有人"开头、后面（去掉空白）正好是继续、快点、慢点、停、停下、重来，或者是跳章、第几章重来，才是指令；
  * 其他都是感言。空白包括全角空格和微信 @ 后面那种窄空格（都在 \s 里）。只有空白的不发，返回 null
  */
 export function parseInput(text: string): UserInput | null {
@@ -37,6 +50,9 @@ export function parseInput(text: string): UserInput | null {
   const jump = JUMP.exec(rest)
   if (jump) return { jump: chapterNumber(jump[1]!) }
   if (JUMP_EMPTY.test(rest)) return { jump: null }
+  const redo = REDO.exec(rest)
+  if (redo) return { redo: chapterNumber(redo[1]!) }
+  if (REDO_EMPTY.test(rest)) return { redo: null }
   return 'remark'
 }
 
@@ -81,10 +97,17 @@ export function bookmarkText(chapterTitle: string): string {
 
 /** 发"@所有人 停"以后小助手回的话（需求 READ-23） */
 export const PAUSE_REPLY = '好的，先停下。要接着发，打 @ 选“继续”'
-/** 跳章没填数字时小助手回的话 */
+/** 跳章、第几章重来没填数字时小助手回的话 */
 export const JUMP_EMPTY_REPLY = '填上第几章再发'
+/** "@所有人 重来"没有能重做的（后面的都还没生成）时小助手回的话 */
+export const REDO_NOTHING_REPLY = '后面还没有处理好的，不用重来'
 
-/** 跳章没有这一章时小助手回的话；total 是章数（不算"开头"） */
+/** "@所有人 第N章重来"这一章还没生成过时小助手回的话 */
+export function redoUnprocessedReply(n: number): string {
+  return `第 ${n} 章还没处理，不用重来`
+}
+
+/** 跳章、第几章重来没有这一章时小助手回的话；total 是章数（不算"开头"） */
 export function jumpMissingReply(n: number, total: number): string {
   return `没有第 ${n} 章，这本书一共 ${total} 章`
 }
@@ -95,18 +118,23 @@ export function patText(name: string | null): string {
 }
 
 /** 打"@"弹出的"选择指令"里的一行（设计文档 6.8） */
-export type PickCommand = 'continue' | 'faster' | 'slower' | 'pause' | 'jump'
+export type PickCommand = 'continue' | 'faster' | 'slower' | 'pause' | 'jump' | 'redo' | 'redoChapter'
 
-const PICK_WORDS: Readonly<Record<Exclude<PickCommand, 'jump'>, string>> = {
+const PICK_WORDS: Readonly<Record<Exclude<PickCommand, 'jump' | 'redoChapter'>, string>> = {
   continue: '继续',
   faster: '快点',
   slower: '慢点',
   pause: '停',
+  redo: '重来',
 }
 
-/** 点了这一行，填进输入框的字和光标位置（放在第几个字后面）：跳章是"@所有人 从第章开始"，光标在"第"后面 */
+/**
+ * 点了这一行，填进输入框的字和光标位置（放在第几个字后面）：跳章是"@所有人 从第章开始"，第几章重来是"@所有人 第章重来"，
+ * 光标都在"第"后面
+ */
 export function commandText(command: PickCommand): { text: string; caret: number } {
   if (command === 'jump') return { text: `${AT_ALL} 从第章开始`, caret: `${AT_ALL} 从第`.length }
+  if (command === 'redoChapter') return { text: `${AT_ALL} 第章重来`, caret: `${AT_ALL} 第`.length }
   const text = `${AT_ALL} ${PICK_WORDS[command]}`
   return { text, caret: text.length }
 }
@@ -128,5 +156,9 @@ export function commandHint(command: PickCommand, speed: SendSpeed, paused: bool
       return paused ? '已经停着了' : '选“继续”再接着发'
     case 'jump':
       return JUMP_EMPTY_REPLY
+    case 'redo':
+      return '后面还没发的重新处理'
+    case 'redoChapter':
+      return '整章重新处理，好了换上'
   }
 }

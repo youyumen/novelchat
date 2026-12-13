@@ -10,6 +10,8 @@ import {
   parseInput,
   patText,
   PAUSE_REPLY,
+  REDO_NOTHING_REPLY,
+  redoUnprocessedReply,
 } from '../../src/core/read/input'
 import { DEFAULT_SPEED, INSTANT } from '../../src/core/read/speed'
 
@@ -46,6 +48,25 @@ describe('parseInput', () => {
     expect(parseInput('@所有人 从第章开始')).toEqual({ jump: null })
     expect(parseInput('@所有人 第章')).toEqual({ jump: null })
     expect(parseInput('@所有人 第三卷')).toBe('remark')
+  })
+
+  it('"@所有人 重来"是重来；加第几章是整章重来，章节号写法和跳章一样（2026-12-13）', () => {
+    expect(parseInput('@所有人 重来')).toBe('redo')
+    expect(parseInput(' @所有人重来 ')).toBe('redo')
+    expect(parseInput('@所有人 第3章重来')).toEqual({ redo: 3 })
+    expect(parseInput('@所有人 第三话 重来')).toEqual({ redo: 3 })
+    expect(parseInput('@所有人 １２重来')).toEqual({ redo: 12 })
+    expect(parseInput('@所有人 二十章重来')).toEqual({ redo: 20 })
+    expect(parseInput('@所有人 第章重来')).toEqual({ redo: null })
+    expect(parseInput('@所有人 第重来')).toEqual({ redo: null })
+  })
+
+  it('不带"@所有人"、后面还有别的字的"重来"是感言', () => {
+    expect(parseInput('重来')).toBe('remark')
+    expect(parseInput('第3章重来')).toBe('remark')
+    expect(parseInput('@所有人 重来吧')).toBe('remark')
+    expect(parseInput('@所有人 从第3章重来')).toBe('remark')
+    expect(parseInput('@所有人 第3章开始重来')).toBe('remark')
   })
 
   it('"constructor"这类对象自带的名字也是感言', () => {
@@ -93,11 +114,16 @@ describe('小助手的话', () => {
     expect(JUMP_EMPTY_REPLY).toBe('填上第几章再发')
     expect(jumpMissingReply(99, 30)).toBe('没有第 99 章，这本书一共 30 章')
   })
+
+  it('重来没有能重做的、第N章还没处理', () => {
+    expect(REDO_NOTHING_REPLY).toBe('后面还没有处理好的，不用重来')
+    expect(redoUnprocessedReply(5)).toBe('第 5 章还没处理，不用重来')
+  })
 })
 
 describe('选择指令', () => {
   it('点了填进输入框的字，发出去就是这条指令；跳章的光标在"第"后面', () => {
-    for (const command of ['continue', 'faster', 'slower', 'pause'] as const) {
+    for (const command of ['continue', 'faster', 'slower', 'pause', 'redo'] as const) {
       const { text, caret } = commandText(command)
       expect(parseInput(text)).toBe(command)
       expect(caret).toBe(text.length)
@@ -106,6 +132,9 @@ describe('选择指令', () => {
     expect(commandText('pause').text).toBe('@所有人 停')
     expect(commandText('jump')).toEqual({ text: '@所有人 从第章开始', caret: 7 })
     expect(parseInput(commandText('jump').text)).toEqual({ jump: null })
+    expect(commandText('redo').text).toBe('@所有人 重来')
+    expect(commandText('redoChapter')).toEqual({ text: '@所有人 第章重来', caret: 6 })
+    expect(parseInput(commandText('redoChapter').text)).toEqual({ redo: null })
   })
 
   it('灰字按打开那一刻的速度和停没停写', () => {
@@ -120,6 +149,8 @@ describe('选择指令', () => {
     expect(commandHint('pause', DEFAULT_SPEED, false)).toBe('选“继续”再接着发')
     expect(commandHint('pause', DEFAULT_SPEED, true)).toBe('已经停着了')
     expect(commandHint('jump', DEFAULT_SPEED, true)).toBe('填上第几章再发')
+    expect(commandHint('redo', DEFAULT_SPEED, false)).toBe('后面还没发的重新处理')
+    expect(commandHint('redoChapter', DEFAULT_SPEED, true)).toBe('整章重新处理，好了换上')
   })
 })
 

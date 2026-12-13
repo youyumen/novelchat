@@ -278,7 +278,7 @@ export class Reader {
     await this.enqueue(async () => {
       const chapter = this.activeChapter()
       if (!chapter) return
-      if (typeof input === 'object') {
+      if (typeof input === 'object' && 'jump' in input) {
         jumped = await this.typedJump(chapter, text, input.jump)
       } else {
         const mine = await this.addMine(chapter, text)
