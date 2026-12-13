@@ -5,6 +5,7 @@ import { ImportError } from '../../../core/import/decode'
 import { useLibraryStore } from '../../../stores/library'
 import { useReadingStore } from '../../../stores/reading'
 import { groupAvatarSrcs } from '../avatar'
+import { useAvatarSrc } from '../useAvatarSrc'
 import { useBackClose } from '../back'
 import { goBack } from '../goBack'
 import Dialog from '../components/Dialog.vue'
@@ -22,6 +23,7 @@ const library = useLibraryStore()
 const reading = useReadingStore()
 const route = useRoute()
 const router = useRouter()
+const avatarSrc = useAvatarSrc()
 const editing = computed(() => route.params.bookId !== undefined)
 const bookId = String(route.params.bookId ?? '')
 const current = editing.value ? reading.groupName : ''
@@ -34,7 +36,7 @@ const canFinish = computed(() => {
   return n.length > 0 && !loading.value && !(editing.value && n === current)
 })
 const avatars = computed(() =>
-  editing.value ? groupAvatarSrcs(reading.members) : groupAvatarSrcs([{ isNarrator: true, colorIndex: 0 }]),
+  editing.value ? avatarSrc.group(reading.members) : groupAvatarSrcs([{ isNarrator: true, colorIndex: 0 }], avatarSrc.me()),
 )
 
 onMounted(async () => {

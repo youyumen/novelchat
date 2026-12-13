@@ -51,6 +51,11 @@ function pickCommand(command: PickCommand): void {
 const ready = computed(() => reading.bookId === bookId.value)
 const items = computed<TimelineItem[]>(() => (ready.value ? reading.timeline : []))
 const title = computed(() => `${reading.groupName}(${reading.members.length + 1})`)
+/** 单击头像：你自己进个人资料，人物进人物资料，"某人"没有资料页 */
+function openProfile(who: string | null | undefined): void {
+  if (who === 'me') void router.push('/me/profile')
+  else if (who) void router.push(`/chat/${bookId.value}/member/${who}`)
+}
 const now = ref(Date.now())
 /** 点开的插图（计划 12）；没点开是 null */
 const viewing = ref<ChatImage | null>(null)
@@ -296,6 +301,7 @@ async function send(text: string): Promise<void> {
               :image="item.message.imageNo === undefined ? undefined : reading.image(item.message.imageNo)"
               @retry="reading.retry(item.message.id)"
               @pat="reading.pat(item.message.kind === 'mine' ? 'me' : item.message.speakerId)"
+              @open="openProfile(item.message.kind === 'mine' ? 'me' : item.message.speakerId)"
               @open-image="viewing = item.message.imageNo === undefined ? null : reading.image(item.message.imageNo)"
             />
           </div>

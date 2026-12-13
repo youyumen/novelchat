@@ -6,7 +6,8 @@ import { formatListTime } from '../../../core/read/fakeTime'
 import { pickBookFile } from '../../../platform/pickFile'
 import { useFriendsStore } from '../../../stores/friends'
 import { useLibraryStore } from '../../../stores/library'
-import { characterAvatar, groupAvatarSrcs } from '../avatar'
+import { characterAvatar } from '../avatar'
+import { useAvatarSrc } from '../useAvatarSrc'
 import { chatRows } from '../chatRows'
 import Dialog from '../components/Dialog.vue'
 import GroupAvatar from '../components/GroupAvatar.vue'
@@ -18,6 +19,7 @@ import { TEAM_ID, TEAM_NAME } from '../team'
 const library = useLibraryStore()
 const friends = useFriendsStore()
 const router = useRouter()
+const avatars = useAvatarSrc()
 const menuOpen = ref(false)
 const message = ref('')
 const now = ref(Date.now())
@@ -64,7 +66,7 @@ async function pick(): Promise<void> {
     <div class="list">
       <template v-for="r in rows" :key="r.key">
         <div v-if="r.kind === 'book'" class="row" @click="router.push('/chat/' + r.book.id)">
-          <GroupAvatar :srcs="groupAvatarSrcs(r.book.members)" :size="44" />
+          <GroupAvatar :srcs="avatars.group(r.book.members)" :size="44" />
           <div class="body">
             <div class="top">
               <span class="name">{{ r.book.groupName }}({{ r.book.memberCount }})</span>

@@ -24,3 +24,6 @@ export const pickBookFile = (): Promise<File | null> => pickFile('.txt,.epub,tex
 
 /** 选任意文件（恢复备份，计划 10）：不限类型，有的手机认不出 .json */
 export const pickAnyFile = (): Promise<File | null> => pickFile()
+
+/** 选一张图片（换头像）：手机上打开相册 */
+export const pickImageFile = (): Promise<File | null> => pickFile('image/*')

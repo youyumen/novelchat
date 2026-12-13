@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { MY_AVATAR } from '../avatar'
+import { useAvatarSrc } from '../useAvatarSrc'
 import Avatar from '../components/Avatar.vue'
 import Cell from '../components/Cell.vue'
 import CellGroup from '../components/CellGroup.vue'
@@ -8,6 +8,7 @@ import Icon from '../components/Icon.vue'
 import { MY_WXID } from '../me'
 
 const router = useRouter()
+const avatars = useAvatarSrc()
 
 const GROUPS = [
   [{ title: '服务', icon: 'service', color: 'var(--wx-green)' }],
@@ -28,8 +29,8 @@ function open(title: string): void {
 
 <template>
   <div class="me status-white">
-    <div class="profile">
-      <Avatar :src="MY_AVATAR" :size="64" :radius="8" />
+    <div class="profile" @click="router.push('/me/profile')">
+      <Avatar :src="avatars.me()" :size="64" :radius="8" />
       <div class="info">
         <div class="name">我</div>
         <div class="wxid">微信号：{{ MY_WXID }}</div>

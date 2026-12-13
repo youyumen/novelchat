@@ -177,7 +177,14 @@ export function groupRows(count: number): number[] {
   return rows
 }
 
-/** 群头像里的头像地址：你、然后是成员（旁白和读到过的人物，按出场顺序），最多 9 个 */
-export function groupAvatarSrcs(members: { isNarrator: boolean; colorIndex: number }[]): string[] {
-  return [MY_AVATAR, ...members.map(characterAvatar)].slice(0, 9)
+/**
+ * 群头像里的头像地址：你、然后是成员（旁白和读到过的人物，按出场顺序），最多 9 个。
+ * me、srcOf：换过头像时传换过的（useAvatarSrc），不传就是程序画的
+ */
+export function groupAvatarSrcs<T extends { isNarrator: boolean; colorIndex: number }>(
+  members: T[],
+  me: string = MY_AVATAR,
+  srcOf: (c: T) => string = characterAvatar,
+): string[] {
+  return [me, ...members.slice(0, 8).map(srcOf)]
 }

@@ -4,6 +4,8 @@ import AddBankCard from './skins/wechat/pages/AddBankCard.vue'
 import AddFriend from './skins/wechat/pages/AddFriend.vue'
 import AddFriendSearch from './skins/wechat/pages/AddFriendSearch.vue'
 import AppUpdate from './skins/wechat/pages/AppUpdate.vue'
+import AvatarCrop from './skins/wechat/pages/AvatarCrop.vue'
+import AvatarView from './skins/wechat/pages/AvatarView.vue'
 import Backup from './skins/wechat/pages/Backup.vue'
 import BankCards from './skins/wechat/pages/BankCards.vue'
 import Bill from './skins/wechat/pages/Bill.vue'
@@ -21,6 +23,8 @@ import ContactSettings from './skins/wechat/pages/ContactSettings.vue'
 import Discover from './skins/wechat/pages/Discover.vue'
 import EditCard from './skins/wechat/pages/EditCard.vue'
 import Me from './skins/wechat/pages/Me.vue'
+import MemberProfile from './skins/wechat/pages/MemberProfile.vue'
+import MyProfile from './skins/wechat/pages/MyProfile.vue'
 import PrivateChat from './skins/wechat/pages/PrivateChat.vue'
 import RenameGroup from './skins/wechat/pages/RenameGroup.vue'
 import SearchHistory from './skins/wechat/pages/SearchHistory.vue'
@@ -51,6 +55,12 @@ export const router = createRouter({
     { path: '/chat/:bookId/search', component: SearchHistory },
     { path: '/chat/:bookId/files', component: ChatFiles },
     { path: '/chat/:bookId/chapters', component: ChapterList },
+    // 单击头像 / 聊天信息点成员 → 人物资料 → 点头像看大图，··· 里换头像 → 裁剪
+    { path: '/chat/:bookId/member/:charId', component: MemberProfile },
+    { path: '/chat/:bookId/member/:charId/avatar', component: AvatarView },
+    { path: '/me/profile', component: MyProfile },
+    { path: '/me/avatar', component: AvatarView },
+    { path: '/avatar/crop', component: AvatarCrop },
     { path: '/rename', component: RenameGroup },
     // 聊天信息 → 群聊名称：改已有的群（计划 8）
     { path: '/chat/:bookId/rename', component: RenameGroup },

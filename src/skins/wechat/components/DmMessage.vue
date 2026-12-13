@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { MY_AVATAR } from '../avatar'
+import { useAvatarSrc } from '../useAvatarSrc'
 
 /** 私聊里的一条消息（计划 8）：对方在左边（头像、气泡，不显示名字），你在右边（气泡、你的头像） */
 defineProps<{ text: string; mine?: boolean; avatar?: string }>()
+const avatars = useAvatarSrc()
 </script>
 
 <template>
   <div v-if="mine" class="msg mine">
     <div class="bubble">{{ text }}</div>
-    <img class="av" :src="MY_AVATAR" alt="" />
+    <img class="av" :src="avatars.me()" alt="" />
   </div>
   <div v-else class="msg">
     <img v-if="avatar" class="av" :src="avatar" alt="" />

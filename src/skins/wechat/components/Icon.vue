@@ -461,6 +461,9 @@ const ICONS: Record<string, Def> = {
   'cmd-pause': { vb: 24, mode: 'stroke', sw: 1.8, body: '<path d="M9 6v12M15 6v12"/>' },
   'cmd-jump': { vb: 24, mode: 'stroke', sw: 1.5, body: '<path d="M7 4h10v16l-5-4-5 4z"/>' },
   'cmd-redo': { vb: 24, mode: 'stroke', sw: 1.5, body: '<path d="M19 12a7 7 0 1 1-2.050-4.950"/><path d="M16.950 3.500v3.550h-3.550"/>' },
+  // 裁剪头像页底下的"还原"（带箭头的表）和"旋转"（方块加转向箭头），照安卓微信
+  'crop-reset': { vb: 24, mode: 'stroke', sw: 1.6, body: '<path d="M4.500 12a7.500 7.500 0 102.200-5.300"/><path d="M4 4v3.500h3.500"/><path d="M12 8v4.200l2.800 1.800"/>' },
+  'crop-rotate': { vb: 24, mode: 'stroke', sw: 1.6, body: '<rect x="4" y="10" width="10" height="10" rx="1"/><path d="M10 4.500h4.500a5 5 0 015 5V12"/><path d="M17 9.500l2.500 2.500 2.500-2.500"/>' },
 }
 
 const props = withDefaults(defineProps<{ name: string; size?: number }>(), { size: 24 })

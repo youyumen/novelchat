@@ -3,34 +3,40 @@ import { computed } from 'vue'
 import { bubbleText } from '../../../core/read/display'
 import type { CharacterRow, MessageRow } from '../../../db/schema'
 import type { ChatImage } from '../../../stores/reading'
-import { characterAvatar, MY_AVATAR, SOMEONE_AVATAR } from '../avatar'
+import { SOMEONE_AVATAR } from '../avatar'
 import { chatImageBox } from '../chatImage'
+import { useAvatarSrc } from '../useAvatarSrc'
 import Icon from './Icon.vue'
 
 /**
  * 群聊里的一条消息：左边是人物（头像、名字、气泡），右边是你（气泡、头像，可能带转圈或红色感叹号）。
  * 插图（计划 12）：小助手的头像和名字，下面是图（没有气泡底色和小尖角），点了 openImage。
- * 双击头像（0.3 秒内点两下）是拍一拍，发 pat；单击没反应
+ * 双击头像（0.3 秒内点两下）是拍一拍，发 pat；单击（0.3 秒内没有第二下）进资料页，发 open
  */
 const props = defineProps<{ message: MessageRow; speaker?: CharacterRow; image?: ChatImage | null }>()
-const emit = defineEmits<{ retry: []; pat: []; openImage: [] }>()
+const emit = defineEmits<{ retry: []; pat: []; open: []; openImage: [] }>()
 
 const mine = computed(() => props.message.kind === 'mine')
 const text = computed(() => bubbleText(props.message))
 const name = computed(() => props.speaker?.name ?? '某人')
-const avatar = computed(() => (props.speaker ? characterAvatar(props.speaker) : SOMEONE_AVATAR))
+const avatars = useAvatarSrc()
+const avatar = computed(() => (props.speaker ? avatars.of(props.speaker) : SOMEONE_AVATAR))
 /** 插图在聊天里的大小；还没读出来时先是这么大的灰块 */
 const box = computed(() => chatImageBox(props.image?.width ?? 0, props.image?.height ?? 0))
 
 const DOUBLE_TAP_MS = 300
 let lastTap = 0
+let single: ReturnType<typeof setTimeout> | undefined
+/** 点一下等 0.3 秒：没有第二下就是单击（进资料页，发 open），有就是拍一拍 */
 function tapAvatar(): void {
   const now = Date.now()
+  clearTimeout(single)
   if (now - lastTap <= DOUBLE_TAP_MS) {
     lastTap = 0
     emit('pat')
   } else {
     lastTap = now
+    single = setTimeout(() => emit('open'), DOUBLE_TAP_MS)
   }
 }
 </script>
@@ -42,7 +48,7 @@ function tapAvatar(): void {
       <button v-else-if="message.sendState === 'failed'" class="failed" type="button" @click="emit('retry')">!</button>
     </div>
     <div class="bubble">{{ text }}</div>
-    <img class="av" :src="MY_AVATAR" alt="" @click="tapAvatar" />
+    <img class="av" :src="avatars.me()" alt="" @click="tapAvatar" />
   </div>
   <div v-else class="msg">
     <img class="av" :src="avatar" alt="" @click="tapAvatar" />
