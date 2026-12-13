@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { setAvatar } from '../../src/db/avatars'
 import { addDm, addFriend } from '../../src/db/friends'
 import { chaptersOf, messagesOf } from '../../src/db/queries'
 import { unpackBackup } from '../../src/db/backupFile'
@@ -37,6 +38,27 @@ describe('备份和恢复（计划 10）', () => {
     const image = await db.images.get([id, 0])
     expect(image).toMatchObject({ bookId: id, no: 0, type: 'image/png', width: 640, height: 480 })
     expect(new Uint8Array(await image!.data.arrayBuffer())).toEqual(before)
+  })
+
+  it('换过的头像（换头像）：退出群聊再恢复，人物的头像和上一张都回来；你自己的头像手机上换过就不动', async () => {
+    const db = freshDb()
+    const id = await importBook(db, fileOf('a.txt', '第一章\n甲。'), '群')
+    const narrator = (await db.characters.where('bookId').equals(id).first())!
+    const jpeg = (n: number) => new Blob([new Uint8Array([n])], { type: 'image/jpeg' })
+    await setAvatar(db, narrator.id, id, jpeg(1))
+    await setAvatar(db, narrator.id, id, jpeg(2))
+    await setAvatar(db, 'me', '', jpeg(7))
+    const out = await exportBackup(db, 1, '1.0.11')
+    await deleteBook(db, id)
+    await setAvatar(db, 'me', '', jpeg(8))
+
+    const check = await prepareRestore(db, out!.data)
+    if (!check.ok) throw new Error(check.reason)
+    await applyRestore(db, check.plan)
+    const row = (await db.avatars.get(narrator.id))!
+    const byte = async (b: Blob | null | undefined) => new Uint8Array(await b!.arrayBuffer())[0]
+    expect([row.bookId, await byte(row.image), await byte(row.prev)]).toEqual([id, 2, 1])
+    expect(await byte((await db.avatars.get('me'))!.image)).toBe(8)
   })
 
   it('1.0.7 做的 .json 备份照样能恢复', async () => {

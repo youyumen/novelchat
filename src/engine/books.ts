@@ -79,9 +79,10 @@ export async function importBook(db: NovelDb, file: PickedFile, groupName: strin
   return bookId
 }
 
-/** 解散群聊：删掉这本书和它的章节、人物、消息、插图 */
+/** 解散群聊：删掉这本书和它的章节、人物、消息、插图、换过的头像 */
 export async function deleteBook(db: NovelDb, bookId: string): Promise<void> {
-  await db.transaction('rw', [db.books, db.chapters, db.characters, db.messages, db.images], async () => {
+  await db.transaction('rw', [db.books, db.chapters, db.characters, db.messages, db.images, db.avatars], async () => {
+    await db.avatars.where('bookId').equals(bookId).delete()
     await db.images.where('bookId').equals(bookId).delete()
     await db.messages.where('bookId').equals(bookId).delete()
     await db.characters.where('bookId').equals(bookId).delete()

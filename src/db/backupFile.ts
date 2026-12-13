@@ -1,11 +1,12 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import { isZip } from '../core/import/epub'
-import type { BookRow, ChapterRow, CharacterRow, DmRow, FriendRow, ImageRow, MessageRow, UsageRow } from './schema'
+import { MY_AVATAR_ID, type AvatarRow, type BookRow, type ChapterRow, type CharacterRow, type DmRow, type FriendRow, type ImageRow, type MessageRow, type UsageRow } from './schema'
 
 /**
  * 备份文件（计划 10）：格式、文件名、读文件时的检查、恢复时补哪些行。都是纯函数，不碰数据库。
  * 读写数据库在 db/backup.ts。
  * 计划 12 起是 zip：backup.json 加上插图 images/<bookId>/<no>；1.0.7 做的 .json 备份照样能读。
+ * 换头像起 zip 里还有 avatars/<id>（正在用的）和 avatars/<id>.prev（上一张）；格式号不变，旧 App 读到会忽略。
  */
 
 export const BACKUP_KIND = 'workbench-backup'
@@ -19,6 +20,20 @@ export type ImageMeta = Omit<ImageRow, 'data'>
 
 /** 插图在 zip 里的位置 */
 export const imagePath = (bookId: string, no: number): string => `images/${bookId}/${no}`
+/**
+ * 备份里的一个换过的头像：图片本身在 zip 的 avatarPath 里。
+ * image、prev 是 true：有图片；false：程序画的默认头像；prev 没有：还没有上一张
+ */
+export interface AvatarMeta {
+  id: string
+  bookId: string
+  image: boolean
+  prev?: boolean
+}
+
+/** 头像在 zip 里的位置 */
+export const avatarPath = (id: string, prev = false): string => `avatars/${id}${prev ? '.prev' : ''}`
+
 /** 微信团队私聊的 chatId（和 skins/wechat/team.ts 的 TEAM_ID 一样；数据层不能引用皮肤） */
 export const TEAM_CHAT_ID = 'team'
 
@@ -33,6 +48,8 @@ export interface BackupData {
   usage: Omit<UsageRow, 'id'>[]
   /** 格式 1 的备份没有，读的时候补成空的 */
   images: ImageMeta[]
+  /** 换头像以前的备份没有，读的时候补成空的 */
+  avatars: AvatarMeta[]
 }
 
 /** 整个备份文件 */
@@ -54,6 +71,7 @@ export interface BackupTables {
   dms: DmRow[]
   usage: UsageRow[]
   images: ImageRow[]
+  avatars: AvatarRow[]
 }
 
 const TABLES = ['books', 'chapters', 'characters', 'messages', 'friends', 'dms', 'usage'] as const
@@ -87,6 +105,11 @@ export function makeBackup(tables: BackupTables, appVersion: string, now: number
     dms: tables.dms.map(withoutId),
     usage: tables.usage.map(withoutId),
     images: tables.images.map(({ data: _data, ...meta }) => meta),
+    avatars: tables.avatars.map((a) => {
+      const meta: AvatarMeta = { id: a.id, bookId: a.bookId, image: a.image !== null }
+      if (a.prev !== undefined) meta.prev = a.prev !== null
+      return meta
+    }),
   }
 }
 
@@ -97,10 +120,18 @@ export interface ImageFile {
   data: Uint8Array
 }
 
+/** 一个头像的图片（正在用的或上一张），打包用 */
+export interface AvatarFile {
+  id: string
+  prev: boolean
+  data: Uint8Array
+}
+
 /** 打包成 zip：backup.json 压缩；图片本来就压缩过，原样放进去（快） */
-export function packBackup(file: BackupFile, images: ImageFile[]): Uint8Array {
+export function packBackup(file: BackupFile, images: ImageFile[], avatars: AvatarFile[] = []): Uint8Array {
   const entries: Zippable = { [BACKUP_JSON]: strToU8(JSON.stringify(file)) }
   for (const i of images) entries[imagePath(i.bookId, i.no)] = [i.data, { level: 0 }]
+  for (const a of avatars) entries[avatarPath(a.id, a.prev)] = [a.data, { level: 0 }]
   return zipSync(entries)
 }
 
@@ -126,7 +157,7 @@ export function unpackBackup(bytes: Uint8Array): UnpackedBackup | ParseError {
   if (!json) return 'not-backup'
   const file = parseBackup(strFromU8(json))
   if (typeof file === 'string') return file
-  return { file, images: new Map(Object.entries(entries).filter(([name]) => name.startsWith('images/'))) }
+  return { file, images: new Map(Object.entries(entries).filter(([name]) => name.startsWith('images/') || name.startsWith('avatars/'))) }
 }
 
 /** 七张表都是空的（什么都不用备份） */
@@ -149,7 +180,11 @@ export function parseBackup(text: string): BackupFile | ParseError {
   if (!isObject(value) || value.kind !== BACKUP_KIND || typeof value.format !== 'number') return 'not-backup'
   if (value.format > BACKUP_FORMAT) return 'too-new'
   if (!TABLES.every((t) => Array.isArray(value[t]))) return 'not-backup'
-  return { ...(value as unknown as BackupFile), images: Array.isArray(value.images) ? (value.images as ImageMeta[]) : [] }
+  return {
+    ...(value as unknown as BackupFile),
+    images: Array.isArray(value.images) ? (value.images as ImageMeta[]) : [],
+    avatars: Array.isArray(value.avatars) ? (value.avatars as AvatarMeta[]) : [],
+  }
 }
 
 /** 私聊消息按"聊天对象 + 时间 + 内容"认 */
@@ -165,14 +200,18 @@ export interface ExistingKeys {
   dms: Set<string>
   /** usageKey */
   usage: Set<string>
+  /** 换过的头像的 id（你自己的头像手机上换过就不补）；没有当成空的 */
+  avatars?: Set<string>
 }
 
 /** 恢复时要写进去的行（插图带上图片），和确认框要用的数字 */
-export interface RestorePlan extends Omit<BackupData, 'images'> {
+export interface RestorePlan extends Omit<BackupData, 'images' | 'avatars'> {
   images: ImageRow[]
+  /** 补进来的书的头像，和手机上没换过时你自己的头像 */
+  avatars: AvatarRow[]
   /** 手机上没有的群聊有几个 */
   newBooks: number
-  /** 有没有手机上没有的朋友、私聊或账单 */
+  /** 有没有手机上没有的朋友、私聊、账单，或者你自己的头像 */
   hasOthers: boolean
 }
 
@@ -186,6 +225,7 @@ const rowsOf = <T>(rows: T[]): T[] => rows.filter((r) => isObject(r))
  * - 朋友按 id；私聊、账单按 dmKey、usageKey 去重（备份里自己重复的也只要一条）；
  * - 私聊的聊天对象在手机上和备份里都没有（也不是微信团队）的跳过；
  * - 插图跟着书：只要补进来的书的，zip 里找不到图片的丢掉（计划 12）；
+ * - 头像也跟着书；你自己的头像只在手机上没换过时补；zip 里找不到正在用的图片的丢掉，找不到上一张的当成没有上一张；
  * - 对不上的行（缺 id、章节所属的书不在备份里……）丢掉。
  */
 export function planRestore(backup: BackupData, existing: ExistingKeys, files: Map<string, Uint8Array> = new Map()): RestorePlan {
@@ -199,6 +239,23 @@ export function planRestore(backup: BackupData, existing: ExistingKeys, files: M
     const data = bookIds.has(i.bookId) && isNum(i.no) && isStr(i.type) ? files.get(imagePath(i.bookId, i.no)) : undefined
     return data ? [{ bookId: i.bookId, no: i.no, type: i.type, width: i.width, height: i.height, data: new Blob([data as Uint8Array<ArrayBuffer>], { type: i.type }) }] : []
   })
+
+  const avatars = rowsOf(backup.avatars ?? []).flatMap((a): AvatarRow[] => {
+    if (!isStr(a.id) || !isStr(a.bookId)) return []
+    const mine = a.id === MY_AVATAR_ID && a.bookId === ''
+    if (mine ? existing.avatars?.has(MY_AVATAR_ID) : !bookIds.has(a.bookId)) return []
+    const blob = (prev: boolean): Blob | undefined => {
+      const data = files.get(avatarPath(a.id, prev))
+      return data ? new Blob([data as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }) : undefined
+    }
+    const image = a.image ? blob(false) : null
+    if (image === undefined) return []
+    const row: AvatarRow = { id: a.id, bookId: a.bookId, image }
+    const prev = a.prev === true ? blob(true) : a.prev === false ? null : undefined
+    if (prev !== undefined) row.prev = prev
+    return [row]
+  })
+  const myAvatar = avatars.some((a) => a.id === MY_AVATAR_ID)
 
   const allFriends = rowsOf(backup.friends).filter((f) => isStr(f.id))
   const friends = allFriends.filter((f) => !existing.friends.has(f.id))
@@ -229,7 +286,8 @@ export function planRestore(backup: BackupData, existing: ExistingKeys, files: M
     dms,
     usage,
     images,
+    avatars,
     newBooks: books.length,
-    hasOthers: friends.length + dms.length + usage.length > 0,
+    hasOthers: friends.length + dms.length + usage.length > 0 || myAvatar,
   }
 }

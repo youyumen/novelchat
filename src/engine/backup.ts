@@ -17,7 +17,14 @@ export async function exportBackup(db: NovelDb, now: number, appVersion: string)
   const images = await Promise.all(
     tables.images.map(async (i) => ({ bookId: i.bookId, no: i.no, data: new Uint8Array(await i.data.arrayBuffer()) })),
   )
-  return { fileName: backupFileName(now), data: packBackup(file, images) }
+  const avatars = await Promise.all(
+    tables.avatars.flatMap((a) =>
+      ([[a.image, false], [a.prev, true]] as const).flatMap(([blob, prev]) =>
+        blob ? [blob.arrayBuffer().then((buf) => ({ id: a.id, prev, data: new Uint8Array(buf) }))] : [],
+      ),
+    ),
+  )
+  return { fileName: backupFileName(now), data: packBackup(file, images, avatars) }
 }
 
 /** 读备份文件的结果：能恢复就给出要补的行；不能就说原因（nothing = 手机上什么都不缺） */

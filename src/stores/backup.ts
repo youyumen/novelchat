@@ -5,6 +5,7 @@ import { db as appDb } from '../engine/app'
 import { applyRestore, exportBackup, prepareRestore, type RestoreCheck } from '../engine/backup'
 import { APP_VERSION } from '../platform/appVersion'
 import { shareFile } from '../platform/shareFile'
+import { useAvatarsStore } from './avatars'
 import { useFriendsStore } from './friends'
 import { useLibraryStore } from './library'
 import { useWalletStore } from './wallet'
@@ -53,6 +54,7 @@ export const useBackupStore = defineStore('backup', () =>
     afterRestore: async () => {
       await useLibraryStore().refresh()
       await useFriendsStore().refresh()
+      await useAvatarsStore().refresh()
       await useWalletStore().loadBill()
     },
   }),

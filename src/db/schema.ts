@@ -128,6 +128,23 @@ export interface ImageRow {
   height: number
 }
 
+/** 你自己在 avatars 表里的 id */
+export const MY_AVATAR_ID = 'me'
+
+/**
+ * 换过的头像（数据库第 6 版）；主键 id 是人物的 id，你自己是 MY_AVATAR_ID。没换过的人没有这一行。
+ * 图片是裁好的正方形 JPEG；null 是程序画的默认头像。
+ */
+export interface AvatarRow {
+  id: string
+  /** 人物所在的书；你自己是 '' */
+  bookId: string
+  /** 正在用的 */
+  image: Blob | null
+  /** 上一张；没有这个字段 = 还没有上一张 */
+  prev?: Blob | null
+}
+
 export type { SendSpeed }
 
 /** 上次查到的 AI 余额（计划 7，钱包里的"零钱"；计划 9 起存在每张卡上） */
@@ -216,6 +233,7 @@ export class NovelDb extends Dexie {
   declare friends: EntityTable<FriendRow, 'id'>
   declare dms: EntityTable<DmRow, 'id'>
   declare images: Dexie.Table<ImageRow, [string, number]>
+  declare avatars: EntityTable<AvatarRow, 'id'>
 
   constructor(name = 'novelchat') {
     super(name)
@@ -245,6 +263,8 @@ export class NovelDb extends Dexie {
       )
     // 计划 12：加插图表，别的表不变
     this.version(5).stores({ images: '[bookId+no], bookId' })
+    // 换头像：加头像表，别的表不变
+    this.version(6).stores({ avatars: 'id, bookId' })
   }
 }
 

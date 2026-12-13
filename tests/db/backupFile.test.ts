@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   BACKUP_FORMAT,
+  avatarPath,
   backupFileName,
   dmKey,
   isEmptyBackup,
@@ -18,7 +19,7 @@ import {
 import { zipSync } from 'fflate'
 import { book, chapter, dm, friend, image, message, narrator, usage } from './backupRows'
 
-const noTables = (): BackupTables => ({ books: [], chapters: [], characters: [], messages: [], friends: [], dms: [], usage: [], images: [] })
+const noTables = (): BackupTables => ({ books: [], chapters: [], characters: [], messages: [], friends: [], dms: [], usage: [], images: [], avatars: [] })
 const nothing = (): ExistingKeys => ({ books: new Set(), friends: new Set(), dms: new Set(), usage: new Set() })
 
 /** 两本书 b1、b2，一个朋友 f1 和他的私聊，微信团队一条私聊，一行账单 */
@@ -33,6 +34,7 @@ function sample(): BackupData {
       dms: [dm('f1', 10, '在吗', 1), dm('team', 11, '收到', 2)],
       usage: [usage(20, 'b1-c1', 1)],
       images: [image('b1', 0), image('b2', 0)],
+      avatars: [],
     },
     '1.0.7',
     5000,
@@ -200,6 +202,7 @@ describe('planRestore', () => {
       dms: [{ chatId: 'team', at: '昨天' as unknown as number, text: '坏的' }],
       usage: [{ ...usage(1, 'c'), total: '多' as unknown as number }],
       images: [],
+      avatars: [],
     }
     const plan = planRestore(data, nothing())
     expect(plan.books.map((b) => b.id)).toEqual(['b1'])
@@ -209,5 +212,82 @@ describe('planRestore', () => {
     expect(plan.friends.map((f) => f.id)).toEqual(['f1'])
     expect(plan.dms).toEqual([])
     expect(plan.usage).toEqual([])
+  })
+})
+
+describe('头像（换头像）', () => {
+  const jpeg = (n: number) => new Blob([new Uint8Array([n])], { type: 'image/jpeg' })
+  const withAvatars = () =>
+    makeBackup(
+      {
+        ...noTables(),
+        books: [book('b1'), book('b2')],
+        avatars: [
+          { id: 'b1-n', bookId: 'b1', image: jpeg(1), prev: null },
+          { id: 'b2-n', bookId: 'b2', image: null, prev: jpeg(2) },
+          { id: 'me', bookId: '', image: jpeg(3) },
+        ],
+      },
+      '1.0.11',
+      0,
+    )
+  const files = new Map([
+    [avatarPath('b1-n'), new Uint8Array([1])],
+    [avatarPath('b2-n', true), new Uint8Array([2])],
+    [avatarPath('me'), new Uint8Array([3])],
+  ])
+
+  it('清单只记有没有图片：true 有图，false 是默认头像，没有上一张就不写 prev', () => {
+    expect(withAvatars().avatars).toEqual([
+      { id: 'b1-n', bookId: 'b1', image: true, prev: false },
+      { id: 'b2-n', bookId: 'b2', image: false, prev: true },
+      { id: 'me', bookId: '', image: true },
+    ])
+  })
+
+  it('打包时图片放在 avatars/id 和 avatars/id.prev，读回来和插图一起在 images 里', () => {
+    const zip = packBackup(withAvatars(), [], [
+      { id: 'b1-n', prev: false, data: new Uint8Array([1]) },
+      { id: 'b2-n', prev: true, data: new Uint8Array([2]) },
+    ])
+    const out = unpackBackup(zip)
+    if (typeof out === 'string') throw new Error(out)
+    expect([...out.images.keys()].sort()).toEqual(['avatars/b1-n', 'avatars/b2-n.prev'])
+    expect(out.file.avatars).toHaveLength(3)
+  })
+
+  it('换头像以前的备份没有头像清单：当成没有', () => {
+    const { avatars: _a, ...old } = withAvatars()
+    expect(parseBackup(JSON.stringify(old))).toMatchObject({ avatars: [] })
+    expect(planRestore(old as unknown as BackupData, nothing(), files).avatars).toEqual([])
+  })
+
+  it('头像跟着书补；你自己的头像手机上没换过才补；图片变回 Blob', async () => {
+    const plan = planRestore(withAvatars(), { ...nothing(), books: new Set(['b2']) }, files)
+    expect(plan.avatars.map((a) => a.id)).toEqual(['b1-n', 'me'])
+    const b1 = plan.avatars[0]!
+    expect([...new Uint8Array(await b1.image!.arrayBuffer())]).toEqual([1])
+    expect(b1.prev).toBeNull()
+    expect(plan.avatars[1]!.prev).toBeUndefined()
+    const all = planRestore(withAvatars(), nothing(), files)
+    expect(all.avatars[1]).toMatchObject({ id: 'b2-n', image: null })
+    expect(all.avatars[1]!.prev).toBeInstanceOf(Blob)
+    const mineDone = planRestore(withAvatars(), { ...nothing(), avatars: new Set(['me']) }, files)
+    expect(mineDone.avatars.map((a) => a.id)).toEqual(['b1-n', 'b2-n'])
+  })
+
+  it('只差你自己的头像也算有东西可以恢复', () => {
+    const plan = planRestore(withAvatars(), { ...nothing(), books: new Set(['b1', 'b2']) }, files)
+    expect(plan.newBooks).toBe(0)
+    expect(plan.avatars.map((a) => a.id)).toEqual(['me'])
+    expect(plan.hasOthers).toBe(true)
+  })
+
+  it('zip 里找不到正在用的图片：整行丢掉；找不到上一张：当成没有上一张', () => {
+    const plan = planRestore(withAvatars(), nothing(), new Map([[avatarPath('b2-n', true), new Uint8Array([2])]]))
+    expect(plan.avatars.map((a) => a.id)).toEqual(['b2-n'])
+    const noPrev = planRestore(withAvatars(), nothing(), new Map([[avatarPath('b1-n'), new Uint8Array([1])]]))
+    expect(noPrev.avatars[0]).toMatchObject({ id: 'b1-n' })
+    expect(noPrev.avatars[0]!.prev).toBeNull()
   })
 })

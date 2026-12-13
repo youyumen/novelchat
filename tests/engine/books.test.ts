@@ -96,4 +96,18 @@ describe('deleteBook', () => {
     expect(await db.images.where('bookId').equals(b).count()).toBe(1)
     expect(await db.characters.where('bookId').equals(b).count()).toBe(1)
   })
+
+  it('换过的头像也一起删，别的书的和你自己的不动（换头像）', async () => {
+    const db = freshDb()
+    const a = await importBook(db, fileOf('a.txt', '第一章\n甲。'), '群')
+    const b = await importBook(db, fileOf('b.txt', '第一章\n乙。'), '群')
+    const jpeg = new Blob([new Uint8Array([1])], { type: 'image/jpeg' })
+    await db.avatars.bulkPut([
+      { id: 'ca', bookId: a, image: jpeg },
+      { id: 'cb', bookId: b, image: jpeg },
+      { id: 'me', bookId: '', image: jpeg },
+    ])
+    await deleteBook(db, a)
+    expect((await db.avatars.toArray()).map((r) => r.id).sort()).toEqual(['cb', 'me'])
+  })
 })

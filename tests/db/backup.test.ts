@@ -27,12 +27,12 @@ const filesOf = async (tables: Awaited<ReturnType<typeof readAllForBackup>>) =>
 const noIds = <T extends { id: number }>(rows: T[]) => rows.map(({ id: _id, ...rest }) => rest)
 
 describe('备份和恢复的读写（计划 10）', () => {
-  it('readAllForBackup 读出七张表和插图，不读设置（银行卡的 Key 不进备份）', async () => {
+  it('readAllForBackup 读出七张表、插图和头像，不读设置（银行卡的 Key 不进备份）', async () => {
     const db = freshDb()
     await fill(db)
     await addCard(db, { ...DEFAULT_AI, apiKey: 'sk-secret' }, 0)
     const tables = await readAllForBackup(db)
-    expect(Object.keys(tables).sort()).toEqual(['books', 'chapters', 'characters', 'dms', 'friends', 'images', 'messages', 'usage'])
+    expect(Object.keys(tables).sort()).toEqual(['avatars', 'books', 'chapters', 'characters', 'dms', 'friends', 'images', 'messages', 'usage'])
     expect(tables.books.map((b) => b.id)).toEqual(['b1'])
     expect(tables.messages).toHaveLength(1)
     expect(JSON.stringify(tables)).not.toContain('sk-secret')
