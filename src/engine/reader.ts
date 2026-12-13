@@ -1,11 +1,20 @@
-import { bookmarkText, JUMP_EMPTY_REPLY, jumpMissingReply, parseInput, PAUSE_REPLY } from '../core/read/input'
+import {
+  bookmarkText,
+  JUMP_EMPTY_REPLY,
+  jumpMissingReply,
+  parseInput,
+  PAUSE_REPLY,
+  REDO_NOTHING_REPLY,
+  redoUnprocessedReply,
+} from '../core/read/input'
 import { DEFAULT_SPEED, INSTANT, sendDelay, shiftSpeed, speedReply, type SendSpeed } from '../core/read/speed'
 import { chaptersOf, latestBookId, messagesOf } from '../db/queries'
 import type { BookRow, ChapterRow, CharacterRow, ImageRow, MessageRow, NovelDb } from '../db/schema'
 import { getSettings, saveSendSpeed } from '../db/settings'
 import type { Clock } from './clock'
-import { loadCharacters } from './commit'
+import { loadCharacters, redoReady } from './commit'
 import type { Processor } from './processor'
+import { applyRedo, resetBatches, sentBatches, startRedo } from './redo'
 import {
   buildTimeline,
   findPosition,
@@ -20,7 +29,10 @@ import {
 } from './timeline'
 
 /** Reader 用到的预处理队列的那几个方法（测试里换成假的） */
-export type ReaderQueue = Pick<Processor, 'setBook' | 'request' | 'refresh' | 'nudge' | 'onChange'>
+export type ReaderQueue = Pick<Processor, 'setBook' | 'request' | 'redo' | 'refresh' | 'nudge' | 'onChange'>
+
+/** "@所有人 第N章重来"的指令（需求 AI-08）：targetId 是要重做的章节，转圈到那一章换上为止，不跟着别的消息发出去就去掉 */
+const waitsForRedo = (m: MessageRow): boolean => m.kind === 'mine' && m.targetId !== undefined
 
 export interface ReaderDeps {
   db: NovelDb
@@ -63,6 +75,8 @@ export class Reader {
   /** 每次打开、关上书都加一：旧的定时器和请求结果看到它变了就不管了 */
   private generation = 0
   private queue: Promise<void> = Promise.resolve()
+  /** 整章重来换上了几次（群聊页看到它变了，就滚回读到的那句） */
+  private swapCount = 0
   private readonly listeners = new Set<() => void>()
   private readonly deps: ReaderDeps
 
@@ -92,6 +106,11 @@ export class Reader {
   /** 消息速度的档位（所有书共用） */
   get speed(): SendSpeed {
     return this.speedNow
+  }
+
+  /** 整章重来换上了几次（需求 AI-08）：变了说明聊天记录里有一章整章换了，群聊页滚回读到的那句 */
+  get swaps(): number {
+    return this.swapCount
   }
 
   /** 打开着的书是不是停着（发了"@所有人 停"或者拍一拍，设计文档 6.6） */
@@ -267,7 +286,7 @@ export class Reader {
   }
 
   /**
-   * 你在群里发消息（设计文档 6.6–6.8）：带"@所有人"的继续、快点、慢点、停、停下、跳第几章是指令，其他都是感言。只有空白的不发。
+   * 你在群里发消息（设计文档 6.6–6.8）：带"@所有人"的继续、快点、慢点、停、停下、跳第几章、重来、第几章重来是指令，其他都是感言。只有空白的不发。
    * 快点、慢点、停后面小助手回一句；停着的时候"继续"只是恢复，没停的时候是"现在就要"。
    * 返回跳到的章节 id（群聊页滚到那一章）；没跳章是 null
    */
@@ -280,6 +299,10 @@ export class Reader {
       if (!chapter) return
       if (typeof input === 'object' && 'jump' in input) {
         jumped = await this.typedJump(chapter, text, input.jump)
+      } else if (input === 'redo') {
+        await this.redoUnsent(chapter, text)
+      } else if (typeof input === 'object') {
+        await this.redoChapter(chapter, text, input.redo)
       } else {
         const mine = await this.addMine(chapter, text)
         if (input === 'faster' || input === 'slower') {
@@ -355,9 +378,21 @@ export class Reader {
     })
   }
 
-  /** 点红色感叹号：重新生成 */
+  /** 点红色感叹号：重新生成（"第N章重来"的：接着做那一章，它在哪一章都行） */
   retry(messageId: number): Promise<void> {
     return this.enqueue(async () => {
+      const redo = [...this.messages.values()].flat().find((m) => m.id === messageId && waitsForRedo(m))
+      if (redo?.sendState === 'failed') {
+        const target = this.chapters.find((c) => c.id === redo.targetId)
+        if (target?.redo) {
+          await this.setSendState(redo, 'sending')
+          this.redoFor(target)
+        } else {
+          await this.setSendState(redo, undefined) // 已经换上了
+        }
+        this.emit()
+        return
+      }
       const chapter = this.activeChapter()
       const message = chapter && this.messages.get(chapter.id)?.find((m) => m.id === messageId)
       if (!chapter || !message || message.sendState !== 'failed') return
@@ -463,7 +498,7 @@ export class Reader {
       await db.messages.update(m.id, { sentAt: now })
     }
     if (sent.some((m) => !isByYou(m))) {
-      for (const m of messages.slice(0, target)) if (m.sendState !== undefined) await this.setSendState(m, undefined)
+      for (const m of messages.slice(0, target)) if (m.sendState !== undefined && !waitsForRedo(m)) await this.setSendState(m, undefined)
     }
     this.emit()
   }
@@ -541,12 +576,97 @@ export class Reader {
     this.emit()
   }
 
-  /** 换正在发的那一章：存进数据库，预处理跟着换；原来那一章的转圈、感叹号不再有用，去掉 */
+  /**
+   * "@所有人 重来"（需求 AI-08）：整本书里已经生成好、一条都还没发进群的批全部重做（发了一部分的那一批不动），
+   * 之后和"继续"一样马上发。没有能重做的：你这条当感言，小助手回一句
+   */
+  private async redoUnsent(active: ChapterRow, text: string): Promise<void> {
+    let count = 0
+    for (const c of this.chapters) {
+      const sent = c.sentCount > 0 ? sentBatches(await this.loadMessages(c.id), c.sentCount) : []
+      count += await this.reset(c, c.doneBatches.filter((b) => !sent.includes(b)))
+    }
+    // 重做会重新读消息，你这条在后面发，不然内存里拿着的是旧的那份
+    const mine = await this.addMine(active, text)
+    if (count === 0) return this.addReply(active, REDO_NOTHING_REPLY)
+    this.deps.queue.nudge()
+    await this.rush(active, mine)
+  }
+
+  /**
+   * "@所有人 第N章重来"（需求 AI-08）：整章重做，第 n 章和跳章一样数。没有这一章、没填数字、还没处理过：你这条当感言，小助手回一句。
+   * - 还没有 AI 的消息发进群：整章删掉重做；它就是正在发的那一章时和"重来"一样马上发，别的章节到了预处理范围再做。
+   * - 有：还没发的批删掉重做；发了的批新结果先存着，全好了一次换上（swap）。你这条转圈到换上为止
+   */
+  private async redoChapter(active: ChapterRow, text: string, n: number | null): Promise<void> {
+    const numbered = this.chapters.filter((c) => !c.isPreface)
+    const target = n === null ? undefined : numbered[n - 1]
+    if (!target || target.doneBatches.length === 0) {
+      await this.addMine(active, text)
+      const reply = n === null ? JUMP_EMPTY_REPLY : target ? redoUnprocessedReply(n) : jumpMissingReply(n, numbered.length)
+      return this.addReply(active, reply)
+    }
+    const sent = target.sentCount > 0 ? sentBatches(await this.loadMessages(target.id), target.sentCount) : []
+    // 重做会重新读消息，你这条都在后面发，不然内存里拿着的是旧的那份
+    if (sent.length === 0) {
+      await this.reset(target, target.doneBatches)
+      const mine = await this.addMine(active, text)
+      if (target === active) await this.rush(active, mine)
+      else this.deps.queue.nudge()
+      return
+    }
+    await this.reset(target, target.doneBatches.filter((b) => !sent.includes(b)))
+    await startRedo(this.deps.db, target.id, sent)
+    await this.reloadChapter(target.id)
+    const mine = await this.addMine(active, text, 'mine', { targetId: target.id })
+    await this.setSendState(mine, 'sending')
+    this.redoFor(target)
+  }
+
+  /** 重做这一章的这几批（删掉旧消息，见 resetBatches），更新内存里的这一章；返回重做了几批 */
+  private async reset(chapter: ChapterRow, batches: number[]): Promise<number> {
+    const count = await resetBatches(this.deps.db, chapter.id, batches)
+    if (count > 0) await this.reloadChapter(chapter.id)
+    return count
+  }
+
+  /** 让预处理先做这一章的整章重来；做完了换上，停下了把等它的指令改成感叹号 */
+  private redoFor(chapter: ChapterRow): void {
+    const generation = this.generation
+    void this.deps.queue.redo(chapter.id).then((result) => {
+      if (generation !== this.generation || (!result.ok && result.error.kind === 'cancelled')) return
+      this.later(async () => {
+        if (result.ok) return this.swap(chapter.id)
+        const waiting = this.redoWaiting(chapter.id).filter((m) => m.sendState === 'sending')
+        for (const m of waiting) await this.setSendState(m, 'failed')
+        if (waiting.length > 0) this.emit()
+      })
+    })
+  }
+
+  /** 在等这一章换上的指令（转圈或者感叹号） */
+  private redoWaiting(chapterId: string): MessageRow[] {
+    return [...this.messages.values()].flat().filter((m) => waitsForRedo(m) && m.targetId === chapterId && m.sendState !== undefined)
+  }
+
+  /** 整章重来的新结果都好了：换上（applyRedo），重新读这一章和人物，等它的指令不转圈了。没在等换上的什么都不做 */
+  private async swap(chapterId: string): Promise<void> {
+    const book = this.book
+    if (!book || !(await applyRedo(this.deps.db, chapterId))) return
+    await this.reloadChapter(chapterId)
+    this.characters = await loadCharacters(this.deps.db, book.id)
+    for (const m of this.redoWaiting(chapterId)) await this.setSendState(m, undefined)
+    this.swapCount++
+    this.emit()
+    this.schedule()
+  }
+
+  /** 换正在发的那一章：存进数据库，预处理跟着换；原来那一章的转圈、感叹号不再有用，去掉（"第N章重来"的留到那一章换上） */
   private async setActive(chapter: ChapterRow): Promise<void> {
     const book = this.book!
     const old = this.activeChapter()
     if (old && old !== chapter) {
-      for (const m of this.messages.get(old.id) ?? []) if (m.sendState !== undefined) await this.setSendState(m, undefined)
+      for (const m of this.messages.get(old.id) ?? []) if (m.sendState !== undefined && !waitsForRedo(m)) await this.setSendState(m, undefined)
     }
     book.activeChapterId = chapter.id
     this.rushChapterId = null
@@ -630,40 +750,59 @@ export class Reader {
     await this.deps.db.messages.update(message.id, { sendState: state })
   }
 
-  /** 预处理存好了一批：更新这一章，消息重新读，人物也重新读（可能有新人物、改了名字） */
+  /** 预处理存好了一批：更新这一章，消息重新读，人物也重新读（可能有新人物、改了名字）；整章重来全好了就换上 */
   private async onBatch(chapterId: string): Promise<void> {
+    const chapter = await this.reloadChapter(chapterId)
+    if (!this.book || !chapter) return
+    this.characters = await loadCharacters(this.deps.db, this.book.id)
+    if (redoReady(chapter)) await this.swap(chapterId)
+    this.emit()
+    this.schedule()
+  }
+
+  /** 这一章在数据库里变了（存好一批、重做、换上）：更新内存里的这一章；消息读进过内存的重新读 */
+  private async reloadChapter(chapterId: string): Promise<ChapterRow | undefined> {
     const chapter = this.chapters.find((c) => c.id === chapterId)
     const fresh = await this.deps.db.chapters.get(chapterId)
-    if (!this.book || !chapter || !fresh) return
+    if (!chapter || !fresh) return undefined
     chapter.doneBatches = fresh.doneBatches
     chapter.status = fresh.status
     chapter.rawFallback = fresh.rawFallback
     chapter.failReason = fresh.failReason
+    chapter.sentCount = fresh.sentCount
+    if (fresh.redo) chapter.redo = fresh.redo
+    else delete chapter.redo
     if (this.messages.has(chapterId)) {
       this.messages.delete(chapterId)
       await this.loadMessages(chapterId)
     }
-    this.characters = await loadCharacters(this.deps.db, this.book.id)
-    this.emit()
-    this.schedule()
+    return chapter
   }
 
   /**
    * 打开时收拾上次留下的转圈、感叹号：别的章节的去掉；正在发的那一章的感叹号留着，等你点。
    * 正在发的那一章还在转圈（上次的"继续"没等到）：生成好的马上全部发出来；没生成完就接着要，生成完了就不用转圈了。
+   * 整章重来（需求 AI-08）：全好了没换上的换上，没做完的接着做；"第N章重来"的转圈、感叹号留到那一章换上
    */
   private async recover(): Promise<void> {
     const active = this.activeChapter()
     for (const [chapterId, list] of this.messages) {
       for (const m of list) {
         if (m.sendState === undefined) continue
-        if (chapterId !== active?.id) await this.setSendState(m, undefined)
+        if (waitsForRedo(m)) {
+          if (!this.chapters.find((c) => c.id === m.targetId)?.redo) await this.setSendState(m, undefined)
+        } else if (chapterId !== active?.id) await this.setSendState(m, undefined)
         else if (m.sendState === 'sending') this.rushChapterId = chapterId
       }
     }
+    for (const c of this.chapters) {
+      if (!c.redo) continue
+      if (redoReady(c)) await this.swap(c.id)
+      else this.redoFor(c)
+    }
     if (!active || this.rushChapterId !== active.id) return
     if (active.status !== 'done') return this.requestFor(active)
-    for (const m of this.messages.get(active.id)!) if (m.sendState === 'sending') await this.setSendState(m, undefined)
+    for (const m of this.messages.get(active.id)!) if (m.sendState === 'sending' && !waitsForRedo(m)) await this.setSendState(m, undefined)
   }
 
   private async loadMessages(chapterId: string): Promise<MessageRow[]> {

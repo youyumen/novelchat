@@ -56,10 +56,12 @@ export class FakeClock implements Clock {
   }
 }
 
-/** 假的预处理队列：记下调用；request() 等 finish() 给结果；batchDone() 假装存好了一批 */
+/** 假的预处理队列：记下调用；request()、redo() 等 finish() 给结果；batchDone() 假装存好了一批 */
 export class FakeQueue implements ReaderQueue {
   books: (string | null)[] = []
   requests: string[] = []
+  /** redo() 要的章节（整章重来，需求 AI-08） */
+  redos: string[] = []
   refreshes = 0
   /** nudge() 调了几次（读到的章节变了） */
   nudges = 0
@@ -74,6 +76,11 @@ export class FakeQueue implements ReaderQueue {
 
   request(chapterId: string): Promise<RequestResult> {
     this.requests.push(chapterId)
+    return new Promise((resolve) => this.waiting.set(chapterId, [...(this.waiting.get(chapterId) ?? []), resolve]))
+  }
+
+  redo(chapterId: string): Promise<RequestResult> {
+    this.redos.push(chapterId)
     return new Promise((resolve) => this.waiting.set(chapterId, [...(this.waiting.get(chapterId) ?? []), resolve]))
   }
 
