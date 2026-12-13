@@ -1,6 +1,7 @@
 import type { AiError, AiErrorKind } from '../core/ai/chat'
 import { chapterRange } from '../db/queries'
 import type { ChapterRow } from '../db/schema'
+import { pendingBatches } from './commit'
 import { runBatch, type RunDeps } from './runBatch'
 
 /** 最多同时这么多个请求（设计文档 6.5） */
@@ -30,7 +31,8 @@ interface Job {
 const keyOf = (chapterId: string, batch: number) => `${chapterId}#${batch}`
 
 /**
- * 预处理队列（设计文档 6.5）。一次只管一本书：先做 request() 要的章节，再做正在发的那一章，再做读到的那一章和后面 10 章。
+ * 预处理队列（设计文档 6.5）。一次只管一本书：先做 request() 要的章节，再做整章重来的章节（redo()），
+ * 再做正在发的那一章，再做读到的那一章和后面 10 章。
  * 连不上就退避重试；还不行，或者 Key 不对这类问题，就停下（error 写明原因），等 resume()。
  */
 export class Processor {
@@ -43,6 +45,8 @@ export class Processor {
   private bookId: string | null = null
   /** request() 要的章节，越靠前越先做 */
   private urgent: string[] = []
+  /** 整章重来的章节（需求 AI-08），先要的先做；换章不取消，换书清掉 */
+  private redoIds: string[] = []
   private readonly running = new Set<string>()
   private pumping = false
   private pumpAgain = false
@@ -75,6 +79,7 @@ export class Processor {
     if (bookId === this.bookId) return
     this.bookId = bookId
     this.urgent = []
+    this.redoIds = []
     this.notifyAll({ ok: false, error: { kind: 'cancelled', message: '换了一本书' } })
     for (const wake of [...this.wakers]) wake() // 旧书在退避等待的请求醒来发现换书了就结束，不再占着名额
     this.pump()
@@ -84,6 +89,20 @@ export class Processor {
   request(chapterId: string): Promise<RequestResult> {
     if (this.bookId === null) return Promise.resolve({ ok: false, error: { kind: 'cancelled', message: '没有打开的书' } })
     this.urgent = [chapterId, ...this.urgent.filter((id) => id !== chapterId)]
+    const result = new Promise<RequestResult>((resolve) => {
+      this.waiters.set(chapterId, [...(this.waiters.get(chapterId) ?? []), resolve])
+    })
+    this.resume()
+    return result
+  }
+
+  /**
+   * 整章重来（需求 AI-08）：这一章要做的批（没存过的，和要换、还没有新结果的）排在 request() 要的后面先做。
+   * 和 request() 一样清掉停下的原因接着做；不一样的是换章不取消，换书才清掉。这一章没有要做的批了、或者停下了才返回
+   */
+  redo(chapterId: string): Promise<RequestResult> {
+    if (this.bookId === null) return Promise.resolve({ ok: false, error: { kind: 'cancelled', message: '没有打开的书' } })
+    if (!this.redoIds.includes(chapterId)) this.redoIds.push(chapterId)
     const result = new Promise<RequestResult>((resolve) => {
       this.waiters.set(chapterId, [...(this.waiters.get(chapterId) ?? []), resolve])
     })
@@ -173,7 +192,7 @@ export class Processor {
   }
 
   /**
-   * 下一批要处理的：先 request() 要的章节，再正在发的那一章，再读到的那一章和后面 10 章；每章从前往后。
+   * 下一批要处理的：先 request() 要的章节，再整章重来的章节，再正在发的那一章，再读到的那一章和后面 10 章；每章从前往后。
    * 读到的那一章是阅读位置所在的章节，还没读过就用正在发的那一章
    */
   private async nextJob(): Promise<Job | null> {
@@ -181,27 +200,29 @@ export class Processor {
     if (bookId === null) return null
     const { db } = this.deps
     const urgentIds = [...this.urgent]
+    const redoIds = [...this.redoIds]
     const book = await db.books.get(bookId)
     const active = book ? await db.chapters.get(book.activeChapterId) : undefined
     const readId = book?.readPosition?.chapterId
     const reading = (readId === undefined ? undefined : await db.chapters.get(readId)) ?? active
     const ahead = reading ? await chapterRange(db, bookId, reading.index, reading.index + AHEAD_CHAPTERS) : []
-    const urgent = await db.chapters.bulkGet(urgentIds)
+    const asked = await db.chapters.bulkGet([...urgentIds, ...redoIds])
     if (bookId !== this.bookId) return null
 
     const candidates: ChapterRow[] = []
-    urgentIds.forEach((id, i) => {
-      const chapter = urgent[i]
+    ;[...urgentIds, ...redoIds].forEach((id, i) => {
+      const chapter = asked[i]
       if (chapter && chapter.bookId === bookId) candidates.push(chapter)
       else this.finish(id, { ok: false, error: { kind: 'cancelled', message: '找不到这一章' } })
     })
     for (const chapter of [...candidates, ...(active ? [active] : []), ...ahead]) {
-      if (chapter.status === 'done') {
+      const pending = pendingBatches(chapter)
+      if (pending.length === 0) {
         this.finish(chapter.id, { ok: true })
         continue
       }
-      for (let batch = 0; batch < chapter.batchCount; batch++) {
-        if (!chapter.doneBatches.includes(batch) && !this.running.has(keyOf(chapter.id, batch))) return { bookId, chapterId: chapter.id, batch }
+      for (const batch of pending) {
+        if (!this.running.has(keyOf(chapter.id, batch))) return { bookId, chapterId: chapter.id, batch }
       }
     }
     return null
@@ -235,7 +256,7 @@ export class Processor {
       const chapter = await db.chapters.get(chapterId)
       if (!chapter) return
       this.emit({ type: 'batch', bookId: chapter.bookId, chapterId })
-      if (chapter.status === 'done') this.finish(chapterId, { ok: true })
+      if (pendingBatches(chapter).length === 0) this.finish(chapterId, { ok: true })
     } catch (e) {
       this.stop({ kind: 'internal', message: String(e) })
     }
@@ -263,9 +284,10 @@ export class Processor {
     this.notifyAll({ ok: false, error: reason })
   }
 
-  /** 这一章好了（或者找不到了）：不再优先，告诉等它的 request() */
+  /** 这一章好了（或者找不到了）：不再优先，告诉等它的 request()、redo() */
   private finish(chapterId: string, result: RequestResult): void {
     this.urgent = this.urgent.filter((id) => id !== chapterId)
+    this.redoIds = this.redoIds.filter((id) => id !== chapterId)
     this.notify(chapterId, result)
   }
 

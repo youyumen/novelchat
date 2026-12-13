@@ -8,7 +8,7 @@ import { splitUnits } from '../core/parse/units'
 import { activeAi } from '../db/cards'
 import { newId, type NovelDb } from '../db/schema'
 import { getSettings, recordUsage } from '../db/settings'
-import { commitBatch, loadCharacters } from './commit'
+import { batchNeedsWork, commitBatch, loadCharacters } from './commit'
 
 /** 一批的结果不合格时一共问 AI 几次（需求 AI-05：重试一次） */
 export const CONTENT_ATTEMPTS = 2
@@ -30,7 +30,7 @@ export type RunOutcome = { type: 'done' } | { type: 'stopped'; error: AiError }
 export async function runBatch(deps: RunDeps, chapterId: string, batch: number): Promise<RunOutcome> {
   const { db, chat, serialize } = deps
   const chapter = await db.chapters.get(chapterId)
-  if (!chapter || chapter.doneBatches.includes(batch)) return { type: 'done' }
+  if (!chapter || !batchNeedsWork(chapter, batch)) return { type: 'done' }
   const units = splitUnits(chapter.rawText)
   const spec = splitBatches(units)[batch]
   if (!spec) throw new Error(`第 ${batch} 批不存在`)
@@ -94,9 +94,9 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
     await record(reply)
     // 用存之前重新读出来的人物表：别的批可能刚加了同一个新人物
     const checked = await serialize(async (): Promise<{ ok: true } | { ok: false; reason: string }> => {
-      // 等回复的时候章节可能被删了（解散了群聊），或者这一批已经存好了：不用再存
+      // 等回复的时候章节可能被删了（解散了群聊），或者这一批已经存好了（整章重来的已经有新结果了）：不用再存
       const current = await db.chapters.get(chapterId)
-      if (!current || current.doneBatches.includes(batch)) return { ok: true }
+      if (!current || !batchNeedsWork(current, batch)) return { ok: true }
       const latest = await loadCharacters(db, chapter.bookId)
       const r = interpretReply(reply.content, output, latest, newId)
       if (!r.ok) return r

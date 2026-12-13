@@ -4,6 +4,7 @@ import { chaptersOf, messagesOf } from '../../src/db/queries'
 import { importBook } from '../../src/engine/books'
 import { commitBatch, loadCharacters } from '../../src/engine/commit'
 import { Processor, RETRY_DELAYS_MS, type ProcessorEvent } from '../../src/engine/processor'
+import { startRedo } from '../../src/engine/redo'
 import { errReply, fileOf, freshDb, okReply, outputLines, plainReply, TWO_BATCH_TEXT, withKey } from './helpers'
 
 type Handler = (messages: ChatMessage[]) => ChatResult | Promise<ChatResult>
@@ -366,6 +367,44 @@ describe('Processor', () => {
     await processor.whenIdle()
     expect(ai.calls).toHaveLength(2)
     expect((await chaptersOf(db, bookId))[0]).toMatchObject({ status: 'done' })
+  })
+
+  it('redo：整章重来的章节排在前面先做，只做要换、还没有新结果的批，新结果存在 redo 上；做完了返回（需求 AI-08）', async () => {
+    const { db, bookId, processor, ai } = await setup(MANY)
+    processor.setBook(bookId)
+    await processor.whenIdle()
+    const chapters = await chaptersOf(db, bookId)
+    const id = chapters[1]!.id
+    const before = (await messagesOf(db, id)).map((m) => m.text)
+    await startRedo(db, id, [0])
+    const calls = ai.calls.length
+    expect(await processor.redo(id)).toEqual({ ok: true })
+    expect(ai.calls).toHaveLength(calls + 1)
+    expect(userText(ai.calls[calls]!)).toContain('正文1。')
+    expect((await messagesOf(db, id)).map((m) => m.text)).toEqual(before) // 消息先不动，等 Reader 换上
+    expect((await db.chapters.get(id))!.redo!.results.map((r) => r.batch)).toEqual([0])
+    expect(await processor.redo(id)).toEqual({ ok: true }) // 没有要做的了，马上返回
+    expect(ai.calls).toHaveLength(calls + 1)
+  })
+
+  it('redo 的章节换章不取消；换书取消', async () => {
+    const { db, bookId, processor, ai } = await setup(MANY)
+    const chapters = await chaptersOf(db, bookId)
+    const last = chapters[13]!.id
+    await commitBatch(db, last, 0, { kind: 'fallback', messages: [] })
+    await startRedo(db, last, [0])
+    processor.setBook(bookId)
+    const asked = processor.redo(last)
+    processor.refresh(chapters[2]!.id)
+    expect(await asked).toEqual({ ok: true })
+    expect(ai.calls.some((m) => userText(m).includes('正文13。'))).toBe(true)
+
+    await startRedo(db, last, [0])
+    const waiting = processor.redo(last)
+    processor.setBook(null)
+    expect(await waiting).toEqual({ ok: false, error: { kind: 'cancelled', message: '换了一本书' } })
+    await processor.whenIdle()
+    expect(await processor.redo(last)).toEqual({ ok: false, error: { kind: 'cancelled', message: '没有打开的书' } })
   })
 
   it('request 被取消（没有打开的书、找不到章节、换了一本书）时返回 cancelled', async () => {

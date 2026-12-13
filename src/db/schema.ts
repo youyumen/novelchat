@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { AiErrorKind, AiSettings } from '../core/ai/chat'
+import type { MessageDraft } from '../core/model'
 import type { SendSpeed } from '../core/read/speed'
 
 /** 读到哪里：用原文小块编号记，AI 重新处理后也能找回（计划 3 用） */
@@ -52,6 +53,20 @@ export interface ChapterRow {
   sentAt?: number
   /** 有一批是按原文发的 */
   rawFallback: boolean
+  /** 整章重来（需求 AI-08，2026-12-13）：已经有消息发进群的批，新结果先存在这里，全好了一次换上。不建索引，不用升数据库版本 */
+  redo?: ChapterRedo
+}
+
+/** 整章重来时一批的新结果：新消息；null = 两次都没通过检查（要按原文发的），这一批留旧的 */
+export interface RedoResult {
+  batch: number
+  messages: MessageDraft[] | null
+}
+
+/** 整章重来：要换的批，和已经好了的批的新结果 */
+export interface ChapterRedo {
+  batches: number[]
+  results: RedoResult[]
 }
 
 export interface CharacterRow {

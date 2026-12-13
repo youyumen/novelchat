@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MessageDraft } from '../../src/core/model'
 import { chaptersOf, messagesOf } from '../../src/db/queries'
 import { importBook } from '../../src/engine/books'
-import { commitBatch, loadCharacters, readyBatchCount, type BatchResult } from '../../src/engine/commit'
+import { batchNeedsWork, commitBatch, loadCharacters, pendingBatches, readyBatchCount, redoReady, type BatchResult } from '../../src/engine/commit'
 import { fileOf, freshDb, TWO_BATCH_TEXT } from './helpers'
 
 async function setup() {
@@ -26,6 +26,27 @@ describe('readyBatchCount', () => {
     expect(readyBatchCount({ doneBatches: [0] })).toBe(1)
     expect(readyBatchCount({ doneBatches: [1] })).toBe(0)
     expect(readyBatchCount({ doneBatches: [0, 1, 3] })).toBe(2)
+  })
+})
+
+describe('整章重来要做的批（需求 AI-08）', () => {
+  const chapter = (doneBatches: number[], redo?: { batches: number[]; done: number[] }) => ({
+    batchCount: 3,
+    doneBatches,
+    ...(redo ? { redo: { batches: redo.batches, results: redo.done.map((batch) => ({ batch, messages: null })) } } : {}),
+  })
+
+  it('没存过的批要做；整章重来要换、还没有新结果的批也要做', () => {
+    expect(pendingBatches(chapter([0]))).toEqual([1, 2])
+    expect(pendingBatches(chapter([0, 1, 2], { batches: [0, 1], done: [1] }))).toEqual([0])
+    expect(batchNeedsWork(chapter([0, 1, 2], { batches: [0, 1], done: [1] }), 1)).toBe(false)
+    expect(batchNeedsWork(chapter([0, 2], { batches: [0], done: [] }), 1)).toBe(true)
+  })
+
+  it('要换的批都有新结果了，才能换上', () => {
+    expect(redoReady(chapter([0, 1, 2]))).toBe(false)
+    expect(redoReady(chapter([0, 1, 2], { batches: [0, 1], done: [1] }))).toBe(false)
+    expect(redoReady(chapter([0, 1, 2], { batches: [0, 1], done: [1, 0] }))).toBe(true)
   })
 })
 
@@ -89,6 +110,34 @@ describe('commitBatch', () => {
     expect(await commitBatch(db, chapterId, 0, result)).toBe(false)
     expect(await commitBatch(db, '没有这章', 0, result)).toBe(false)
     expect(await db.messages.count()).toBe(1)
+  })
+
+  it('整章重来要换的批：新结果存在章节的 redo 上，不动消息；按原文发的存成 null；人物照常存', async () => {
+    const { db, bookId, chapterId, narratorId } = await setup()
+    await commitBatch(db, chapterId, 0, { kind: 'fallback', messages: [say('旧前', narratorId)] })
+    await commitBatch(db, chapterId, 1, { kind: 'fallback', messages: [say('旧后', narratorId)] })
+    await db.chapters.update(chapterId, { redo: { batches: [0, 1], results: [] }, failReason: 'network' })
+
+    const fresh: BatchResult = {
+      kind: 'ai',
+      output: { newCharacters: [{ id: 'p1', name: '林晚', aliases: [], isNarrator: false }], characterUpdates: [], messages: [say('新前', 'p1', 'dialogue')] },
+    }
+    expect(await commitBatch(db, chapterId, 0, fresh)).toBe(true)
+    expect(await commitBatch(db, chapterId, 0, fresh)).toBe(false) // 已经有新结果了
+    expect(await commitBatch(db, chapterId, 1, { kind: 'fallback', messages: [say('原文', narratorId)] })).toBe(true)
+
+    expect((await messagesOf(db, chapterId)).map((m) => m.text)).toEqual(['旧前', '旧后'])
+    const chapter = (await db.chapters.get(chapterId))!
+    expect(chapter.redo).toEqual({
+      batches: [0, 1],
+      results: [
+        { batch: 0, messages: [say('新前', 'p1', 'dialogue')] },
+        { batch: 1, messages: null },
+      ],
+    })
+    expect(chapter).toMatchObject({ doneBatches: [0, 1], status: 'done', rawFallback: true })
+    expect(chapter.failReason).toBeUndefined()
+    expect((await loadCharacters(db, bookId)).map((c) => c.name)).toEqual(['小助手', '林晚'])
   })
 
   it('新人物的颜色接着往下排，改的名字和新别名存进去，清掉上次的失败原因', async () => {

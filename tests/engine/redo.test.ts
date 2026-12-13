@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { MessageDraft } from '../../src/core/model'
+import { chaptersOf, messagesOf } from '../../src/db/queries'
 import type { MessageRow } from '../../src/db/schema'
-import { SEQ_STRIDE } from '../../src/engine/commit'
-import { planRedo, sentBatches } from '../../src/engine/redo'
+import { importBook } from '../../src/engine/books'
+import { commitBatch, loadCharacters, SEQ_STRIDE } from '../../src/engine/commit'
+import { applyRedo, planRedo, resetBatches, sentBatches, startRedo } from '../../src/engine/redo'
+import { fileOf, freshDb, TWO_BATCH_TEXT } from './helpers'
 
 const chapter = { id: 'c1', bookId: 'b1' }
 
@@ -91,5 +94,66 @@ describe('planRedo', () => {
     const messages = [you(9, -1, 1), ai(1, 0, 0, [1])]
     const plan = planRedo(chapter, messages, 1, [{ batch: 0, messages: [draft([1], '新一')] }])
     expect(plan.sentCount).toBe(1)
+  })
+})
+
+describe('存进数据库', () => {
+  async function setupDb() {
+    const db = freshDb()
+    const bookId = await importBook(db, fileOf('书.txt', `第一章\n${TWO_BATCH_TEXT}`), '群')
+    const [chapter] = await chaptersOf(db, bookId)
+    const [narrator] = await loadCharacters(db, bookId)
+    const id = chapter!.id
+    const line = (units: number[], text: string): MessageDraft => ({ unitIds: units, kind: 'narration', text, speakerId: narrator!.id })
+    const fill = (batch: number, lines: MessageDraft[], kind: 'ai' | 'fallback' = 'ai') =>
+      commitBatch(db, id, batch, kind === 'ai' ? { kind, output: { messages: lines, newCharacters: [], characterUpdates: [] } } : { kind, messages: lines })
+    const texts = async () => (await messagesOf(db, id)).map((m) => `${m.seq}.${m.sub} ${m.text}`)
+    return { db, id, line, fill, texts }
+  }
+
+  it('resetBatches：删掉这几批的 AI 消息，改回没做；你的消息不动；返回重做了几批', async () => {
+    const { db, id, line, fill, texts } = await setupDb()
+    await fill(0, [line([1], '甲')])
+    await fill(1, [line([5], '乙')])
+    await db.messages.add({ bookId: 'x', chapterId: id, seq: 0, sub: 1, unitIds: [], kind: 'mine', text: '我', speakerId: null })
+    expect(await resetBatches(db, id, [1])).toBe(1)
+    expect(await texts()).toEqual(['0.0 甲', '0.1 我'])
+    expect(await db.chapters.get(id)).toMatchObject({ doneBatches: [0], status: 'pending' })
+    expect(await resetBatches(db, id, [1])).toBe(0) // 已经没存了
+  })
+
+  it('resetBatches：整章都重做时 rawFallback 清掉，只重做一部分时留着', async () => {
+    const { db, id, line, fill } = await setupDb()
+    await fill(0, [line([1], '甲')], 'fallback')
+    await fill(1, [line([5], '乙')])
+    await resetBatches(db, id, [1])
+    expect((await db.chapters.get(id))!.rawFallback).toBe(true)
+    await resetBatches(db, id, [0])
+    expect(await db.chapters.get(id)).toMatchObject({ rawFallback: false, doneBatches: [] })
+  })
+
+  it('startRedo、applyRedo：新结果都好了才换上，你的消息放回原处，改发出的条数，清掉 redo', async () => {
+    const { db, id, line, fill, texts } = await setupDb()
+    await fill(0, [line([1], '甲'), line([2], '乙')])
+    await fill(1, [line([5], '丙')])
+    await db.messages.add({ bookId: 'x', chapterId: id, seq: 1, sub: 1, unitIds: [], kind: 'mine', text: '我', speakerId: null })
+    await db.chapters.update(id, { sentCount: 3 }) // 甲、乙、我
+    await startRedo(db, id, [0])
+    expect(await applyRedo(db, id)).toBe(false) // 还没好
+    await fill(0, [line([1, 2], '新甲乙')])
+    expect(await applyRedo(db, id)).toBe(true)
+    expect(await texts()).toEqual(['0.0 新甲乙', '0.1 我', '10000.0 丙'])
+    const chapter = (await db.chapters.get(id))!
+    expect(chapter.sentCount).toBe(2)
+    expect(chapter.redo).toBeUndefined()
+    expect(await applyRedo(db, id)).toBe(false) // 已经换过了
+  })
+
+  it('startRedo 没有要换的批：清掉 redo', async () => {
+    const { db, id } = await setupDb()
+    await startRedo(db, id, [0])
+    expect((await db.chapters.get(id))!.redo).toEqual({ batches: [0], results: [] })
+    await startRedo(db, id, [])
+    expect((await db.chapters.get(id))!.redo).toBeUndefined()
   })
 })
