@@ -218,6 +218,16 @@ function follow(before: string): void {
   scrollToEnd(last)
 }
 onUnmounted(() => clearTimeout(checkTimer))
+
+// 整章重来换上了（需求 AI-08）：上面的消息变了，屏幕会被挤开；没停在最底时滚回读到的那句（停在最底时上面已经跟着走了）
+watch(
+  () => reading.swaps,
+  async () => {
+    if (stuck.value || !initialized.value) return
+    await nextTick()
+    scrollToEnd(indexOfMessage(reading.positionId))
+  },
+)
 // 离开群聊页：打字暂停一定结束（输入框跟着页面没了，不会再发 typing false）
 onUnmounted(() => reading.setTyping(false))
 

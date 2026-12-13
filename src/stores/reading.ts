@@ -35,6 +35,8 @@ export function makeReading(reader: Reader) {
   const speed = shallowRef<SendSpeed>(reader.speed)
   /** 这本书停着没有（"选择指令"的灰字用） */
   const paused = shallowRef(reader.paused)
+  /** 整章重来换上了几次（需求 AI-08）：变了群聊页就滚回读到的那句 */
+  const swaps = shallowRef(reader.swaps)
   /** 跳章以后，群聊页要把这一章的分隔条滚到顶上 */
   let scrollTarget: string | null = null
   /** 插图的 object URL：只留打开着的这本书的，换书、不用了就释放（计划 12） */
@@ -55,6 +57,7 @@ export function makeReading(reader: Reader) {
     file.value = reader.file
     speed.value = reader.speed
     paused.value = reader.paused
+    swaps.value = reader.swaps
   }
   const stop = reader.onChange(pull)
   if (getCurrentScope())
@@ -75,6 +78,7 @@ export function makeReading(reader: Reader) {
     file,
     speed,
     paused,
+    swaps,
     /** 人物，按 id 找（名字、头像） */
     character: (id: string) => reader.character(id),
     /** 打开着的书的第 no 张插图；找不到是 null */

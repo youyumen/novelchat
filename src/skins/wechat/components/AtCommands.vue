@@ -19,6 +19,8 @@ const ROWS: readonly { command: PickCommand; title: string; icon: string; color:
   { command: 'slower', title: '慢点', icon: 'cmd-slow', color: 'var(--wx-orange)' },
   { command: 'pause', title: '停', icon: 'cmd-pause', color: 'var(--wx-purple)' },
   { command: 'jump', title: '从第…章开始', icon: 'cmd-jump', color: 'var(--wx-yellow)' },
+  { command: 'redo', title: '重来', icon: 'cmd-redo', color: 'var(--wx-red)' },
+  { command: 'redoChapter', title: '第…章重来', icon: 'cmd-redo', color: 'var(--wx-link)' },
 ]
 const rows = ROWS.map((row) => ({ ...row, hint: commandHint(row.command, props.speed, props.paused) }))
 </script>
