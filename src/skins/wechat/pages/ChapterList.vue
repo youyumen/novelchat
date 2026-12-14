@@ -6,7 +6,7 @@ import { useBookPage } from '../useBookPage'
 
 /**
  * 章节列表（查找聊天记录 → 文件 → 打开 txt）：像打开 txt 的预览，标题是文件名，白底，一行一个章节名。
- * 正在读的那章绿色、没进群的灰色；打开时把正在读的那章滚到中间。点一章：跳章（设计文档 6.7），退回群里。
+ * 读过的章绿色（往回翻、跳回前面也不变回来）、没进群的灰色；打开时把读到的那章滚到中间。点一章：跳章（设计文档 6.7），退回群里。
  */
 const { reading, router, bookId, ready } = useBookPage()
 const list = ref<HTMLElement | null>(null)
@@ -44,7 +44,7 @@ async function jump(chapterId: string): Promise<void> {
         v-for="c in reading.chapters"
         :key="c.id"
         class="line"
-        :class="{ current: c.current, out: !c.inGroup }"
+        :class="{ current: c.current, read: c.read, out: !c.inGroup }"
         @click="jump(c.id)"
       >
         {{ c.title }}
@@ -75,7 +75,7 @@ async function jump(chapterId: string): Promise<void> {
 .line.out {
   color: var(--wx-text-3);
 }
-.line.current {
+.line.read {
   color: var(--wx-green);
 }
 </style>

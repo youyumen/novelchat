@@ -9,7 +9,7 @@ import {
 } from '../core/read/input'
 import { DEFAULT_SPEED, INSTANT, sendDelay, shiftSpeed, speedReply, type SendSpeed } from '../core/read/speed'
 import { chaptersOf, latestBookId, messagesOf } from '../db/queries'
-import type { BookRow, ChapterRow, CharacterRow, ImageRow, MessageRow, NovelDb } from '../db/schema'
+import type { BookRow, ChapterRow, CharacterRow, ImageRow, MessageRow, NovelDb, ReadPosition } from '../db/schema'
 import { getSettings, saveSendSpeed } from '../db/settings'
 import type { Clock } from './clock'
 import { loadCharacters, redoReady } from './commit'
@@ -46,8 +46,10 @@ export interface ChapterEntry {
   title: string
   /** 已经进群；没进群的显示成灰色 */
   inGroup: boolean
-  /** 正在读的章节，高亮 */
+  /** 读到的那一章（打开章节列表时滚到它） */
   current: boolean
+  /** 读过：读到过最远的那一章和它前面进过群的章节，绿色（2026-12-14）；还没读过时是正在发的那一章 */
+  read: boolean
 }
 
 /**
@@ -234,10 +236,18 @@ export class Reader {
     return this.characters.find((c) => c.id === id)
   }
 
-  /** 章节列表：没进群的是灰色，正在读的高亮 */
+  /** 章节列表：没进群的是灰色，读过的绿色；往回翻、跳回前面，读过的不变回来 */
   chapterList(): ChapterEntry[] {
-    const reading = this.book?.readPosition?.chapterId ?? this.book?.activeChapterId
-    return this.chapters.map((c) => ({ id: c.id, title: c.title, inGroup: c.sentCount > 0, current: c.id === reading }))
+    const book = this.book
+    const reading = book?.readPosition?.chapterId ?? book?.activeChapterId
+    const farthest = Math.max(this.chapterIndex(reading), this.chapterIndex(book?.farthestChapterId))
+    return this.chapters.map((c) => ({
+      id: c.id,
+      title: c.title,
+      inGroup: c.sentCount > 0,
+      current: c.id === reading,
+      read: c.id === reading || (c.sentCount > 0 && c.index <= farthest),
+    }))
   }
 
   /** 上次读到的那条消息的 id（打开群时滚到这里）；没读过、或者那一章现在不显示，返回 null */
@@ -255,14 +265,17 @@ export class Reader {
     return unreadBelow(this.timeline(), this.positionMessageId())
   }
 
-  /** 记下读到的那条消息（屏幕上最后一条完整显示的）；读进了新的一章，预处理范围跟着往后挪（设计文档 6.5） */
+  /**
+   * 记下读到的那条消息（屏幕上最后一条完整显示的）：只往后走，往回翻、从章节列表或者搜索回头看前面，都不改（2026-12-14）。
+   * 读进了新的一章，预处理范围跟着往后挪（设计文档 6.5）
+   */
   savePosition(messageId: number): Promise<void> {
     return this.enqueue(async () => {
       const book = this.book
       const found = this.findSent(messageId)
       if (!book || !found) return
       const position = positionOf(found.message, found.sent)
-      if (book.readPosition?.chapterId === position.chapterId && book.readPosition.unitId === position.unitId) return
+      if (book.readPosition && !this.isAfter(position, book.readPosition)) return
       const newChapter = book.readPosition?.chapterId !== position.chapterId
       book.readPosition = position
       await this.deps.db.books.update(book.id, { readPosition: position })
@@ -426,6 +439,18 @@ export class Reader {
     return this.chapters.find((c) => c.id === id)
   }
 
+  /** 这一章是第几章（index）；没有这一章是 -1 */
+  private chapterIndex(chapterId: string | undefined): number {
+    return this.chapters.find((c) => c.id === chapterId)?.index ?? -1
+  }
+
+  /** a 在 b 后面：章节靠后，或者同一章里小块靠后 */
+  private isAfter(a: ReadPosition, b: ReadPosition): boolean {
+    const ai = this.chapterIndex(a.chapterId)
+    const bi = this.chapterIndex(b.chapterId)
+    return ai !== bi ? ai > bi : a.unitId > b.unitId
+  }
+
   /**
    * 看正在发的那一章：有能发的就定好下一条什么时候发；整章发完了就换下一章。
    * 停着、打字时不按速度发（设计文档 6.6），但"继续"、跳章要的"马上发"照样发
@@ -571,8 +596,10 @@ export class Reader {
     const active = this.activeChapter()
     const read = this.chapters.find((c) => c.id === book.readPosition?.chapterId)
     if (!active || !read || read.index <= active.index) return
+    // 原来读到的那一章记下来，章节列表里读过的还是绿的
+    if (read.index > this.chapterIndex(book.farthestChapterId)) book.farthestChapterId = read.id
     book.readPosition = { chapterId: target.id, unitId: 0 }
-    await this.deps.db.books.update(book.id, { readPosition: book.readPosition })
+    await this.deps.db.books.update(book.id, { readPosition: book.readPosition, farthestChapterId: book.farthestChapterId })
     this.emit()
   }
 

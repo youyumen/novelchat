@@ -15,9 +15,9 @@ describe('Reader：打开', () => {
     expect(shown(reader)).toEqual([])
     expect(reader.members().map((c) => c.name)).toEqual(['小助手'])
     expect(reader.chapterList()).toEqual([
-      { id: chapters[0]!.id, title: '第一章 夜', inGroup: false, current: true },
-      { id: chapters[1]!.id, title: '第二章 雨', inGroup: false, current: false },
-      { id: chapters[2]!.id, title: '第三章 晴', inGroup: false, current: false },
+      { id: chapters[0]!.id, title: '第一章 夜', inGroup: false, current: true, read: true },
+      { id: chapters[1]!.id, title: '第二章 雨', inGroup: false, current: false, read: false },
+      { id: chapters[2]!.id, title: '第三章 晴', inGroup: false, current: false, read: false },
     ])
   })
 

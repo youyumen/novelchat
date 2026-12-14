@@ -54,10 +54,22 @@ describe('Reader：阅读位置、新消息', () => {
     await wait(1000)
     await reader.send('好看')
     const [start, , nice] = await messagesOf(db, chapters[0]!.id)
-    await reader.savePosition(nice!.id)
-    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 1 })
     await reader.savePosition(start!.id)
     expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 0 })
+    await reader.savePosition(nice!.id)
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 1 })
+  })
+
+  it('往回翻不改阅读位置：只往后走；章节列表里读过的章节是绿的', async () => {
+    const { db, bookId, chapters, reader, first, second } = await allSent()
+    await reader.savePosition(first[2]!.id)
+    await reader.savePosition(first[0]!.id)
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 3 })
+    expect(reader.positionMessageId()).toBe(first[2]!.id)
+    await reader.savePosition(second[0]!.id)
+    await reader.savePosition(first[1]!.id) // 回头看上一章
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[1]!.id, unitId: 1 })
+    expect(reader.chapterList().map((c) => [c.current, c.read])).toEqual([[false, true], [true, true], [false, false]])
   })
 
   it('不认识的消息不记；读到的章节现在不显示（跳回前面了）时，阅读位置跟到跳去的那一章', async () => {
@@ -74,6 +86,9 @@ describe('Reader：阅读位置、新消息', () => {
     expect(reader.positionMessageId()).toBe(first[0]!.id)
     expect(reader.unread()).toEqual({ count: 1, lastId: first[1]!.id })
     expect(reader.chapterList().map((c) => c.current)).toEqual([true, false, false])
+    // 第二章读过，跳回来以后还是绿的
+    expect((await db.books.get(bookId))!.farthestChapterId).toBe(chapters[1]!.id)
+    expect(reader.chapterList().map((c) => c.read)).toEqual([true, true, false])
   })
 
   it('跳回还没进群的章节：阅读位置跟到它的书签', async () => {
@@ -93,6 +108,7 @@ describe('Reader：阅读位置、新消息', () => {
     expect(reader.positionMessageId()).toBe(bookmark.id)
     expect(reader.unread()).toEqual({ count: 0, lastId: null })
     expect(reader.chapterList().map((c) => c.current)).toEqual([true, false, false])
+    expect(reader.chapterList().map((c) => c.read)).toEqual([true, false, true])
   })
 
   it('往后跳、或者跳到已经发完的前面的章节：阅读位置不动', async () => {

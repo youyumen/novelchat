@@ -17,8 +17,13 @@ export interface BookRow {
   fileSize: number
   /** 伪装群名 */
   groupName: string
-  /** null = 还没开始读 */
+  /** null = 还没开始读。往回翻、往回看不改它，只往后走；跳回前面、后面的章节先不显示时改到跳去的那一章（设计文档 6.7） */
   readPosition: ReadPosition | null
+  /**
+   * 跳回前面、阅读位置跟着往回改的时候，原来读到的那一章（2026-12-14）：章节列表里读过的章绿到它和 readPosition 里靠后的那个。
+   * 没跳回过就没有。不建索引，不用升数据库版本
+   */
+  farthestChapterId?: string
   /** 正在发的那一章；排在它后面的章节先不显示（设计文档 6.7） */
   activeChapterId: string
   /** 发“@所有人 停”或者拍一拍停着（设计文档 6.6）；没有就是没停 */

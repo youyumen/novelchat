@@ -180,6 +180,10 @@ function checkScreen(): void {
   if (!el || !initialized.value || !ready.value) return
   const top = el.scrollTop
   const bottom = top + el.clientHeight
+  // 虚拟列表还没跟上屏幕（刚进群滚过去，还没算出这一屏是哪些消息）：等一会儿再看。
+  // 不然拿到的是最上面那一屏，把阅读位置记成第一章（2026-12-14 进群有时停在第一章）
+  const offset = virtualizer.value.scrollOffset
+  if (offset === null || Math.abs(offset - top) > 2) return scheduleCheck()
   let last: { index: number; id: number } | null = null
   const seen = new Set<string>()
   for (const row of virtualizer.value.getVirtualItems()) {
