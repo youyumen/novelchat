@@ -23,7 +23,9 @@ import ContactSettings from './skins/wechat/pages/ContactSettings.vue'
 import Discover from './skins/wechat/pages/Discover.vue'
 import EditCard from './skins/wechat/pages/EditCard.vue'
 import Me from './skins/wechat/pages/Me.vue'
+import MemberMessages from './skins/wechat/pages/MemberMessages.vue'
 import MemberProfile from './skins/wechat/pages/MemberProfile.vue'
+import MemberSearch from './skins/wechat/pages/MemberSearch.vue'
 import MyProfile from './skins/wechat/pages/MyProfile.vue'
 import PrivateChat from './skins/wechat/pages/PrivateChat.vue'
 import RenameGroup from './skins/wechat/pages/RenameGroup.vue'
@@ -53,6 +55,9 @@ export const router = createRouter({
     // 群里往下点：聊天信息 → 查找聊天记录 → 文件 → 章节列表（ChapterList 跳章以后退 4 步回群里）
     { path: '/chat/:bookId/info', component: ChatInfo },
     { path: '/chat/:bookId/search', component: SearchHistory },
+    // 查找聊天记录 → 群成员 → 一个人的消息；点一条进群聊（/chat/:bookId?msg=消息 id），返回回到这里
+    { path: '/chat/:bookId/search/members', component: MemberSearch },
+    { path: '/chat/:bookId/search/members/:who', component: MemberMessages },
     { path: '/chat/:bookId/files', component: ChatFiles },
     { path: '/chat/:bookId/chapters', component: ChapterList },
     // 单击头像 / 聊天信息点成员 → 人物资料 → 点头像看大图，··· 里换头像 → 裁剪

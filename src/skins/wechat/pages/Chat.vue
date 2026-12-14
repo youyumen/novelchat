@@ -149,7 +149,19 @@ watch(
   { immediate: true },
 )
 
-// 第一次拿到这本书的聊天记录：刚在章节列表里跳过章，就让那一章的分隔条贴着顶上；
+/**
+ * 从查找聊天记录点进来（地址里 msg=消息 id，2026-12-14）：这条放在顶上，底下一块灰色，一会儿淡掉（照真微信）。
+ * 只是回头看，阅读位置不往回改（只往后走）
+ */
+const shownId = (() => {
+  const id = Number(route.query.msg)
+  return Number.isInteger(id) && id > 0 ? id : null
+})()
+const flashId = ref<number | null>(null)
+let flashTimer: ReturnType<typeof setTimeout> | undefined
+onUnmounted(() => clearTimeout(flashTimer))
+
+// 第一次拿到这本书的聊天记录：从查找聊天记录点进来，那一条放在顶上；刚在章节列表里跳过章，就让那一章的分隔条贴着顶上；
 // 不然滚到上次读到的地方（没读过就停在最上面）
 watch(
   [ready, () => items.value.length],
@@ -157,10 +169,15 @@ watch(
     if (!ready.value || initialized.value || items.value.length === 0) return
     initialized.value = true
     await nextTick()
+    const shown = indexOfMessage(shownId)
     const target = reading.takeScrollTarget()
     const divider = indexOfDivider(target)
     const at = indexOfMessage(reading.positionId)
-    if (divider >= 0) scrollToEnd(divider, 'start')
+    if (shown >= 0) {
+      scrollToEnd(shown, 'start')
+      flashId.value = shownId
+      flashTimer = setTimeout(() => (flashId.value = null), 1500)
+    } else if (divider >= 0) scrollToEnd(divider, 'start')
     else if (at >= 0) scrollToEnd(at)
     else if (scrollEl.value) scrollEl.value.scrollTop = 0
     settleStuck() // 消息少、一屏放得下时没有滚动，也要看一次是不是在最底
@@ -289,6 +306,7 @@ async function send(text: string): Promise<void> {
             :ref="measure"
             :data-index="row.index"
             class="item"
+            :class="{ flash: (item.type === 'message' || item.type === 'gap') && item.message.id === flashId }"
             :style="{ transform: `translateY(${row.start}px)` }"
           >
             <TipLine v-if="item.type === 'divider'" @click="showTitle(item.chapterId)">
@@ -345,5 +363,10 @@ async function send(text: string): Promise<void> {
   top: 0;
   left: 0;
   width: 100%;
+  transition: background-color 0.5s;
+}
+.item.flash {
+  background: var(--wx-search-flash);
+  transition: none;
 }
 </style>
