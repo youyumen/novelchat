@@ -17,6 +17,25 @@ export function bubbleText(m: { kind: string; text: string; action?: string }): 
   return m.text
 }
 
+/**
+ * 查找聊天记录里把关键字标出来（2026-12-14）：把文字切成一段段，hit 的那段是关键字（英文不分大小写，标出原文的写法）。
+ * 关键字是空的就整段不标
+ */
+export function highlightParts(text: string, keyword: string): { text: string; hit: boolean }[] {
+  const word = keyword.trim().toLowerCase()
+  if (word === '') return [{ text, hit: false }]
+  const lower = text.toLowerCase()
+  const parts: { text: string; hit: boolean }[] = []
+  let at = 0
+  for (let i = lower.indexOf(word); i !== -1; i = lower.indexOf(word, at)) {
+    if (i > at) parts.push({ text: text.slice(at, i), hit: false })
+    parts.push({ text: text.slice(i, i + word.length), hit: true })
+    at = i + word.length
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), hit: false })
+  return parts
+}
+
 /** 文件大小，照微信文件列表写："512B""286.5KB""1.2MB"（一位小数，末尾的 .0 去掉） */
 export function formatFileSize(bytes: number): string {
   const one = (n: number) => String(Math.round(n * 10) / 10)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bubbleText, formatFileSize, formatMonthLabel } from '../../src/core/read/display'
+import { bubbleText, formatFileSize, formatMonthLabel, highlightParts } from '../../src/core/read/display'
 
 describe('bubbleText', () => {
   it('旁白、对白、你的消息照原样', () => {
@@ -40,5 +40,24 @@ describe('formatMonthLabel', () => {
     expect(formatMonthLabel(new Date(2026, 11, 1, 8, 0).getTime(), now)).toBe('这个月')
     expect(formatMonthLabel(new Date(2026, 10, 30, 8, 0).getTime(), now)).toBe('2026年11月')
     expect(formatMonthLabel(new Date(2025, 11, 5, 8, 0).getTime(), now)).toBe('2025年12月')
+  })
+})
+
+describe('highlightParts', () => {
+  it('关键字每出现一次标一段，英文不分大小写、标原文的写法', () => {
+    expect(highlightParts('你好，Hello 你好', '你好')).toEqual([
+      { text: '你好', hit: true },
+      { text: '，Hello ', hit: false },
+      { text: '你好', hit: true },
+    ])
+    expect(highlightParts('Say HELLO', ' hello ')).toEqual([
+      { text: 'Say ', hit: false },
+      { text: 'HELLO', hit: true },
+    ])
+  })
+
+  it('没有关键字、关键字是空的：整段不标', () => {
+    expect(highlightParts('夜深了', '雨')).toEqual([{ text: '夜深了', hit: false }])
+    expect(highlightParts('夜深了', '')).toEqual([{ text: '夜深了', hit: false }])
   })
 })

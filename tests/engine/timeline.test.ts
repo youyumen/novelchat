@@ -4,8 +4,10 @@ import {
   buildTimeline,
   findPosition,
   fullySent,
+  messagesBy,
   positionOf,
   readyCount,
+  searchMessages,
   unreadBelow,
   visibleChapters,
   type TimelineItem,
@@ -181,5 +183,37 @@ describe('positionOf、findPosition', () => {
     expect(findPosition({ chapterId: 'c1', unitId: 4 }, list)).toBe(list[3]!.id)
     expect(findPosition({ chapterId: 'c1', unitId: 0 }, list)).toBe(list[0]!.id)
     expect(findPosition({ chapterId: 'c1', unitId: 3 }, [])).toBeNull()
+  })
+})
+
+describe('searchMessages、messagesBy', () => {
+  const c0 = chapter(0, 5, { sentAt: 1000 })
+  const c1 = chapter(1, 2, { sentAt: 5000 }) // 第二章发了两条，unsent 还没发
+  const a = msg('c0', 0, { text: '夜深了。' })
+  const b = msg('c0', 1, { kind: 'dialogue', speakerId: 'lin', text: '你好', action: '笑了笑' })
+  const gap = msg('c0', 2, { text: '★　★　★', sentAt: 3000 })
+  const me = mine('c0', 2, 1, '标记：好看')
+  const late = msg('c0', 3, { kind: 'dialogue', speakerId: 'lin', text: 'Hello 你好' })
+  const reply = msg('c1', 0, { kind: 'reply', unitIds: [], text: '好的' })
+  const rename = msg('c1', 0, { sub: 2, kind: 'rename', unitIds: [], speakerId: null, text: '好' })
+  const unsent = msg('c1', 1, { kind: 'dialogue', speakerId: 'lin', text: '你好吗' })
+  const byChapter: Record<string, MessageRow[]> = { c0: [a, b, gap, me, late], c1: [reply, rename, unsent] }
+  const items = buildTimeline([c0, c1], (id) => byChapter[id]!, 'n', 9000)
+  const ids = (found: { message: MessageRow }[]) => found.map((f) => f.message.id)
+
+  it('按显示的文字找，新的在前；带上群里显示的时间；没发的、换场景、灰字不找', () => {
+    expect(ids(searchMessages(items, '你好'))).toEqual([late.id, b.id])
+    expect(ids(searchMessages(items, '笑了笑'))).toEqual([b.id]) // 括号里的动作也算
+    expect(ids(searchMessages(items, 'hello'))).toEqual([late.id]) // 不分大小写
+    expect(ids(searchMessages(items, '好'))).toEqual([reply.id, late.id, me.id, b.id]) // 改群名的灰字不算
+    expect(searchMessages(items, '★')).toEqual([])
+    expect(searchMessages(items, '  ')).toEqual([])
+    expect(searchMessages(items, '你好').map((f) => f.time)).toEqual([3000, 1000]) // 换场景以后用换场景的时间
+  })
+
+  it('按群成员找：人物的话；你自己是 me（不含小助手回你的）；小助手是旁白和回你的话', () => {
+    expect(ids(messagesBy(items, 'lin'))).toEqual([late.id, b.id])
+    expect(ids(messagesBy(items, 'me'))).toEqual([me.id])
+    expect(ids(messagesBy(items, 'n'))).toEqual([reply.id, a.id])
   })
 })

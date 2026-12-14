@@ -1,3 +1,4 @@
+import { bubbleText } from '../core/read/display'
 import { chapterTimes } from '../core/read/fakeTime'
 import { gapTimes, isSceneBreak } from '../core/read/sceneBreak'
 import type { ChapterRow, MessageRow, ReadPosition } from '../db/schema'
@@ -140,4 +141,42 @@ export function findPosition(position: ReadPosition, sentMessages: MessageRow[])
     if (m.unitIds.length > 0 && Math.min(...m.unitIds) <= position.unitId) found = m
   }
   return (found ?? sentMessages[0])?.id ?? null
+}
+
+/** 查找聊天记录里找到的一条（2026-12-14）：消息，和它在群里显示的时间（上面最近的分隔条或者换场景的时间） */
+export interface FoundMessage {
+  message: MessageRow
+  time: number
+}
+
+/** 能找的消息：人物和小助手说的话、括号消息、你发的、小助手回你的；换场景的时间、灰字、插图不算 */
+const findable = (m: MessageRow): boolean =>
+  !isGap(m) && (m.kind === 'narration' || m.kind === 'dialogue' || m.kind === 'action' || m.kind === 'mine' || m.kind === 'reply')
+
+/** 群里显示的能找的消息，带时间，新的在前（照微信查找聊天记录的顺序） */
+function findableMessages(items: TimelineItem[]): FoundMessage[] {
+  const found: FoundMessage[] = []
+  let time = 0
+  for (const item of items) {
+    if (item.type === 'divider' || item.type === 'gap') time = item.time
+    else if (item.type === 'message' && findable(item.message)) found.push({ message: item.message, time })
+  }
+  return found.reverse()
+}
+
+/**
+ * 按关键字找（查找聊天记录的搜索框）：气泡里显示的文字含这个词就算，英文不分大小写；只找群里显示着的（没发的、跳回前面后先不显示的不找，不剧透）。
+ * 关键字是空的（或者只有空白）什么都不找
+ */
+export function searchMessages(items: TimelineItem[], keyword: string): FoundMessage[] {
+  const word = keyword.trim().toLowerCase()
+  if (word === '') return []
+  return findableMessages(items).filter((f) => bubbleText(f.message).toLowerCase().includes(word))
+}
+
+/** 按群成员找（查找聊天记录 → 群成员）：who 是人物 id，你自己是 'me'（你发的消息，不含小助手回你的话） */
+export function messagesBy(items: TimelineItem[], who: string): FoundMessage[] {
+  return findableMessages(items).filter((f) =>
+    who === 'me' ? f.message.kind === 'mine' : f.message.kind !== 'mine' && f.message.speakerId === who,
+  )
 }

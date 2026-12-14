@@ -4,7 +4,7 @@ import type { SendSpeed } from '../core/read/speed'
 import type { CharacterRow } from '../db/schema'
 import { reader as appReader } from '../engine/app'
 import type { ChapterEntry, Reader } from '../engine/reader'
-import { unreadBelow, type TimelineItem } from '../engine/timeline'
+import { messagesBy, searchMessages, unreadBelow, type FoundMessage, type TimelineItem } from '../engine/timeline'
 
 /** 群聊里显示一张插图要的：图片地址（object URL）和原图大小 */
 export interface ChatImage {
@@ -81,6 +81,10 @@ export function makeReading(reader: Reader) {
     swaps,
     /** 人物，按 id 找（名字、头像） */
     character: (id: string) => reader.character(id),
+    /** 查找聊天记录：按关键字找群里显示着的消息，新的在前 */
+    search: (keyword: string): FoundMessage[] => searchMessages(timeline.value, keyword),
+    /** 查找聊天记录 → 群成员：这个人（你自己是 'me'）在群里显示着的消息，新的在前 */
+    messagesBy: (who: string): FoundMessage[] => messagesBy(timeline.value, who),
     /** 打开着的书的第 no 张插图；找不到是 null */
     image(no: number): ChatImage | null {
       const row = reader.image(no)
