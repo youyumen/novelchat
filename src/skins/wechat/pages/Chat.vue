@@ -120,12 +120,18 @@ function onScroll(): void {
 }
 onUnmounted(() => clearTimeout(stuckTimer))
 
-/** 滚到第 index 项贴着屏幕底部（end）或者顶上（start）；高度量好以后再滚两次，保证准 */
+/** 程序要滚到第 index 项了：先定下滚完是不是停在最底，这 ms 毫秒里不按位置算 */
+function aim(index: number, align: 'start' | 'end', ms: number): void {
+  stopGlide()
+  stuck.value = align === 'end' && index === items.value.length - 1
+  autoUntil = performance.now() + ms
+  settleStuck()
+}
+
+/** 一下子滚到第 index 项贴着屏幕底部（end）或者顶上（start）；高度量好以后再滚两次，保证准 */
 function scrollToEnd(index: number, align: 'start' | 'end' = 'end'): void {
   if (index < 0) return
-  stuck.value = align === 'end' && index === items.value.length - 1
-  autoUntil = performance.now() + AUTO_SCROLL_MS
-  settleStuck()
+  aim(index, align, AUTO_SCROLL_MS)
   const go = () => virtualizer.value.scrollToIndex(index, { align })
   go()
   requestAnimationFrame(() => {
@@ -133,6 +139,44 @@ function scrollToEnd(index: number, align: 'start' | 'end' = 'end'): void {
     requestAnimationFrame(go)
   })
 }
+
+/**
+ * 跟着新消息走：慢慢滑上来，不一下子跳上来（2026-12-15，一下子跳看着累）。先快后慢，像安卓的列表；
+ * 一条消息 200 多毫秒，一屏左右 400 毫秒。每一帧都重新算终点（新消息量好高度会变），最后再对一次；
+ * 你一滑就停下，听你的
+ */
+const GLIDE_MIN_MS = 200
+const GLIDE_MAX_MS = 400
+let glideFrame = 0
+function stopGlide(): void {
+  cancelAnimationFrame(glideFrame)
+  glideFrame = 0
+}
+function glideTo(index: number, align: 'start' | 'end'): void {
+  const el = scrollEl.value
+  if (index < 0 || !el) return
+  const target = (): number => virtualizer.value.getOffsetForIndex(index, align)?.[0] ?? el.scrollTop
+  const from = el.scrollTop
+  const duration = Math.min(GLIDE_MAX_MS, GLIDE_MIN_MS + Math.abs(target() - from) / 3)
+  aim(index, align, duration + AUTO_SCROLL_MS)
+  const start = performance.now()
+  const step = (): void => {
+    const t = Math.min(1, (performance.now() - start) / duration)
+    el.scrollTop = from + (target() - from) * (1 - (1 - t) ** 3)
+    glideFrame = requestAnimationFrame(t < 1 ? step : () => {
+      glideFrame = 0
+      el.scrollTop = target()
+    })
+  }
+  glideFrame = requestAnimationFrame(step)
+}
+/** 正在滑的时候你自己滑了：停下，马上按位置算是不是在最底 */
+function onUserScroll(): void {
+  if (!glideFrame) return
+  stopGlide()
+  autoUntil = 0
+}
+onUnmounted(stopGlide)
 
 /** 这本书的聊天记录已经滚到上次读到的地方了 */
 const initialized = ref(false)
@@ -237,11 +281,11 @@ function follow(before: string): void {
     const toEnd = virtualizer.value.getOffsetForIndex(last, 'end')?.[0]
     const toFirst = virtualizer.value.getOffsetForIndex(first, 'start')?.[0]
     if (toEnd !== undefined && toFirst !== undefined && toEnd > toFirst) {
-      scrollToEnd(first, 'start')
+      glideTo(first, 'start')
       return
     }
   }
-  scrollToEnd(last)
+  glideTo(last, 'end')
 }
 onUnmounted(() => clearTimeout(checkTimer))
 
@@ -298,7 +342,7 @@ async function send(text: string): Promise<void> {
       </template>
     </NavBar>
     <div class="body">
-      <div ref="scrollEl" class="scroll" @scroll.passive="onScroll">
+      <div ref="scrollEl" class="scroll" @scroll.passive="onScroll" @wheel.passive="onUserScroll" @touchmove.passive="onUserScroll">
         <div class="inner" :style="{ height: `${virtualizer.getTotalSize()}px` }">
           <div
             v-for="{ row, item } in rows"
