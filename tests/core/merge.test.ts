@@ -279,6 +279,40 @@ describe('mergeResult', () => {
   })
 })
 
+describe('括号里开头的人名、心里话里的引号', () => {
+  const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: ['小默'], isNarrator: false }
+  const actionOf = (text: string) => {
+    const result: AiResult = { characters: [], messages: [{ u: splitUnits(text).map((u) => u.id), k: 'm', s: '陈默' }] }
+    return mergeResult(splitUnits(text), result, [NARRATOR, LINWAN, chenmo], idMaker()).messages[0]!.text
+  }
+
+  it('AI 没去掉的开头的人名、别名、代词，程序去掉', () => {
+    expect(actionOf('陈默离开了王都。')).toBe('离开了王都。')
+    expect(actionOf('小默，还是没有说话。')).toBe('还是没有说话。')
+    expect(actionOf('他再也不想回去了。')).toBe('再也不想回去了。')
+  })
+
+  it('去掉会不通、会弄混的不去', () => {
+    for (const text of ['陈默的手在抖。', '他们走了。', '陈默和林晚走了。', '他一开口，陈默就愣住了。', '那天陈默走了。', '林晚看着他走了。', '陈默。']) {
+      expect(actionOf(text)).toBe(text)
+    }
+  })
+
+  it('附在对白后面的动作也一样；AI 改过的文字照用', () => {
+    const units = splitUnits('陈默笑了笑：“走吧。”\n陈默点头。')
+    const result: AiResult = { characters: [], messages: [{ u: [2], k: 'd', s: '陈默', a: [1] }, { u: [3], k: 'm', s: '陈默', t: '陈默点头' }] }
+    const out = mergeResult(units, result, [NARRATOR, chenmo], idMaker()).messages
+    expect(out.map((m) => m.action ?? m.text)).toEqual(['笑了笑：', '陈默点头'])
+  })
+
+  it('心里的话里引用的词留着引号，整条都是引号里的话的不带', () => {
+    const units = splitUnits('真想把「努力就有结果」这句话告诉他。\n「走吧。」')
+    const result: AiResult = { characters: [], messages: [{ u: [1, 2, 3], k: 'd', s: '陈默' }, { u: [4], k: 'd', s: '陈默' }] }
+    const out = mergeResult(units, result, [NARRATOR, chenmo], idMaker()).messages
+    expect(out.map((m) => m.text)).toEqual(['真想把「努力就有结果」这句话告诉他。', '走吧。'])
+  })
+})
+
 describe('buildRawFallback', () => {
   it('按段落原样发成旁白，引号照原样保留', () => {
     const out = buildRawFallback(splitUnits(EXAMPLE_TEXT), 'n')

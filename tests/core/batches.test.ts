@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { splitBatches, unitsOfBatch } from '../../src/core/ai/batches'
+import { MIN_SPLIT_CHARS, splitBatches, splitHalf, unitsOfBatch } from '../../src/core/ai/batches'
 import type { Unit } from '../../src/core/model'
 import { splitUnits } from '../../src/core/parse/units'
 
@@ -43,5 +43,19 @@ describe('unitsOfBatch', () => {
     const { output, context } = unitsOfBatch(splitUnits('甲。\n乙。\n丙。'), { unitIds: [3], contextIds: [1, 2] })
     expect(output.map((u) => u.text)).toEqual(['丙。'])
     expect(context.map((u) => u.text)).toEqual(['甲。', '乙。'])
+  })
+})
+
+describe('splitHalf', () => {
+  it('在最靠近中间的段落边界拆开，不拆断段落', () => {
+    const [a, b] = splitHalf(makeUnits(5, 2, 100))!
+    expect([a.map((u) => u.id), b.map((u) => u.id)]).toEqual([range(1, 4), range(5, 10)])
+    const long = splitUnits(['字'.repeat(100), '字'.repeat(900), '字'.repeat(100)].join('\n'))
+    expect(splitHalf(long)!.map((half) => half.length)).toEqual([1, 2])
+  })
+
+  it('太短、只有一段的不拆', () => {
+    expect(splitHalf(makeUnits(4, 1, MIN_SPLIT_CHARS / 4 - 1))).toBeNull()
+    expect(splitHalf(makeUnits(1, 3, MIN_SPLIT_CHARS))).toBeNull()
   })
 })

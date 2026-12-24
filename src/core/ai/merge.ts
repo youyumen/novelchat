@@ -2,7 +2,8 @@ import type { CharacterRef, MessageDraft, Unit } from '../model'
 import { endsSentence, splitLongNarration } from '../parse/longNarration'
 import { PAIRS, renderUnit } from '../parse/units'
 import { PROTAGONIST } from './prompt'
-import type { AiResult } from './protocol'
+import type { AiCharacter, AiResult } from './protocol'
+import { stripPunct } from './validate'
 
 /** 对白气泡不带引号：AI 改过的对白文字如果整个包在一对引号里，去掉这对引号 */
 function unwrapQuotes(text: string): string {
@@ -13,6 +14,20 @@ function unwrapQuotes(text: string): string {
   return inner.includes(open) || inner.includes(close) ? text : inner
 }
 
+/** 名字、代词后面跟着这些字，就不是"谁做了什么"的开头（他的手、陈默和老周、他们），去掉会不通 */
+const NOT_SUBJECT = /^[的之们俩和跟与同及、家人妈]/
+
+/** 括号里开头的人名、代词去掉：气泡上已经有名字了（需求 REC-02、REC-17）。AI 没去掉的，程序去掉 */
+function dropLeadingName(text: string, names: string[]): string {
+  const mentioned = names.some((n) => text.includes(n))
+  // 后面还写了他的名字时，开头的"他""她"多半是别人
+  const heads = mentioned ? [...names].sort((a, b) => b.length - a.length) : ['他', '她']
+  const head = heads.find((n) => text.startsWith(n))
+  if (head === undefined) return text
+  const rest = text.slice(head.length)
+  return NOT_SUBJECT.test(rest) || stripPunct(rest) === '' ? text : rest.replace(/^[，,\s]+/, '')
+}
+
 export interface MergeOutput {
   messages: MessageDraft[]
   /** 这一批新出现的人物 */
@@ -21,11 +36,12 @@ export interface MergeOutput {
   characterUpdates: { id: string; name: string; aliases: string[] }[]
 }
 
-/** 把通过检查的一批 AI 返回变成消息草稿（设计文档 6.4"合并"）。不改传进来的 characters。 */
-export function mergeResult(units: Unit[], result: AiResult, characters: CharacterRef[], newId: () => string): MergeOutput {
-  const narrator = characters.find((c) => c.isNarrator)
-  if (!narrator) throw new Error('缺少旁白')
-
+/** AI 返回的人物合并进已有的人物表。people 是合并以后的全部人物（不含旁白）。不改传进来的 characters */
+export function mergeCharacters(
+  found: AiCharacter[],
+  characters: CharacterRef[],
+  newId: () => string,
+): Omit<MergeOutput, 'messages'> & { people: CharacterRef[] } {
   const people = characters.filter((c) => !c.isNarrator).map((c) => ({ ...c, aliases: [...c.aliases] }))
   const before = new Map(people.map((c) => [c.id, { name: c.name, aliasCount: c.aliases.length }]))
   const newCharacters: CharacterRef[] = []
@@ -33,7 +49,7 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
   const byAlias = (name: string) => people.find((c) => c.aliases.includes(name))
   const lookup = (name: string) => byName(name) ?? byAlias(name)
 
-  for (const ac of result.characters) {
+  for (const ac of found) {
     const names = [ac.name, ...ac.aliases]
     // 先认原名；再看 AI 给的名字是不是谁的别名。只是别名撞上别人的别名（"大哥""师父"这种称呼）不算同一个人：
     // 拿不准时宁可分成两个人（第二版能手动合并），不把两个人并成一个（并了拆不开）
@@ -61,6 +77,16 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
       return old !== undefined && (c.name !== old.name || c.aliases.length !== old.aliasCount)
     })
     .map((c) => ({ id: c.id, name: c.name, aliases: c.aliases }))
+  return { people, newCharacters, characterUpdates }
+}
+
+/** 把通过检查的一批 AI 返回变成消息草稿（设计文档 6.4"合并"）。不改传进来的 characters。 */
+export function mergeResult(units: Unit[], result: AiResult, characters: CharacterRef[], newId: () => string): MergeOutput {
+  const narrator = characters.find((c) => c.isNarrator)
+  if (!narrator) throw new Error('缺少旁白')
+
+  const { people, newCharacters, characterUpdates } = mergeCharacters(result.characters, characters, newId)
+  const lookup = (name: string) => people.find((c) => c.name === name) ?? people.find((c) => c.aliases.includes(name))
 
   const byId = new Map(units.map((u) => [u.id, u]))
   /** 原文拼起来；跨段的地方换行 */
@@ -100,13 +126,21 @@ export function mergeResult(units: Unit[], result: AiResult, characters: Charact
       continue
     }
     flushNarration()
+    const speaker = m.s === undefined ? undefined : lookup(m.s)
+    /** 括号里的原文 */
+    const actionText = (ids: number[]) => {
+      const text = textOf(ids, true)
+      return speaker ? dropLeadingName(text, [speaker.name, ...speaker.aliases]) : text
+    }
+    // 引号里的话不带引号：气泡本身就是引号。心里的话里引用的词（引号外的字也在这条里）留着引号
+    const spoken = () => textOf(m.u, m.u.some((id) => !byId.get(id)!.quoted))
     const draft: MessageDraft = {
       unitIds,
       kind: m.k === 'd' ? 'dialogue' : 'action',
-      text: m.t !== undefined ? (m.k === 'd' ? unwrapQuotes(m.t) : m.t) : textOf(m.u, m.k === 'm'), // 只有对白不带引号：气泡本身就是引号
-      speakerId: m.s === undefined ? null : (lookup(m.s)?.id ?? null),
+      text: m.k === 'd' ? (m.t === undefined ? spoken() : unwrapQuotes(m.t)) : (m.t ?? actionText(m.u)),
+      speakerId: speaker?.id ?? null,
     }
-    if (m.a !== undefined) draft.action = m.at ?? textOf(m.a, true)
+    if (m.a !== undefined) draft.action = m.at ?? actionText(m.a)
     messages.push(draft)
   }
   flushNarration()

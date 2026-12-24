@@ -10,6 +10,9 @@ export const CONTEXT_UNITS = 5
 /** 发给 AI 的一批最多这么多字；超过的（比如整章只有一段、没有换行）直接按原文发，不硬拆 */
 export const MAX_AI_BATCH_CHARS = 8000
 
+/** 用不了的一批对半拆开再问，少于这么多字就不再拆 */
+export const MIN_SPLIT_CHARS = 500
+
 export interface Batch {
   /** 这一批要 AI 输出的小块 */
   unitIds: number[]
@@ -44,6 +47,25 @@ export function splitBatches(units: Unit[]): Batch[] {
     unitIds: batch.map((u) => u.id),
     contextIds: i === 0 ? [] : batches[i - 1]!.slice(-CONTEXT_UNITS).map((u) => u.id),
   }))
+}
+
+/** 在最靠近中间的段落边界拆成两半；太短、只有一段返回 null */
+export function splitHalf(units: Unit[]): [Unit[], Unit[]] | null {
+  const paras = groupByPara(units)
+  const total = lengthOf(units)
+  if (paras.length < 2 || total < MIN_SPLIT_CHARS) return null
+  let at = 1
+  let best = Infinity
+  let length = 0
+  for (let i = 1; i < paras.length; i++) {
+    length += lengthOf(paras[i - 1]!)
+    const off = Math.abs(length - total / 2)
+    if (off < best) {
+      best = off
+      at = i
+    }
+  }
+  return [paras.slice(0, at).flat(), paras.slice(at).flat()]
 }
 
 /** 取出一批要输出的小块和参考小块 */

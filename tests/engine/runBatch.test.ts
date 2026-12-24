@@ -7,7 +7,7 @@ import { getSettings } from '../../src/db/settings'
 import { deleteBook, importBook } from '../../src/engine/books'
 import { commitBatch } from '../../src/engine/commit'
 import { runBatch, type RunDeps } from '../../src/engine/runBatch'
-import { epubOf, errReply, fakeImage, fileOf, freshDb, imageLine, okReply, plainReply, scripted, withKey } from './helpers'
+import { epubOf, errReply, fakeImage, fileOf, freshDb, imageLine, okReply, outputLines, plainReply, scripted, withKey } from './helpers'
 
 const SHORT = '第一章\n林晚推开门。\n“走吧。”'
 
@@ -115,11 +115,70 @@ describe('runBatch', () => {
   it('被拒、小请求能通：算这段内容不合格', async () => {
     const ok = () => okReply('好的')
     const rejected = () => errReply('rejected')
-    const { db, chapterId, deps, calls } = await setup(SHORT, rejected, ok, rejected, ok)
+    const { db, chapterId, deps, calls } = await setup(SHORT, rejected, ok)
     expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
-    expect(calls).toHaveLength(4)
+    expect(calls).toHaveLength(2) // 原样再问还是会被拒，不再问
     expect(calls[1]).toEqual(PROBE_MESSAGES)
     expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: true })
+  })
+
+  it('错一条只改那一条，别的照用，不再问一次', async () => {
+    const reply = (m: ChatMessage[]) =>
+      okReply(plainReply(m, '林晚').replace('{"u":[1],"k":"n"}', '{"u":[1],"k":"m","s":"林晚","t":"关上门。"}'))
+    const { db, chapterId, deps, calls } = await setup(SHORT, reply)
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(calls).toHaveLength(1)
+    expect(await kindsAndTexts(db, chapterId)).toEqual([
+      ['action', '推开门。'],
+      ['dialogue', '走吧。'],
+    ])
+    expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: false })
+  })
+
+  describe('一批用不了，对半拆开再问', () => {
+    /** 20 段对白，每段 51 字；第 3 段有"违禁" */
+    const LONG = `第一章\n${Array.from({ length: 20 }, (_, i) => `“${i === 2 ? '违禁' : '普通'}${'字'.repeat(47)}。”`).join('\n')}`
+
+    it('内容被拒：只有被拒的那一小段是小助手发的；小请求只试一次；两半的人物合在一起', async () => {
+      const { db, chapterId, deps } = await setup(LONG)
+      const seen: number[] = []
+      const chat: RunDeps['chat'] = async (_ai, messages) => {
+        const text = messages.map((m) => m.content).join('')
+        if (messages.length === 1) return seen.push(0), okReply('好的')
+        seen.push(outputLines(messages).length)
+        return text.includes('违禁') ? errReply('rejected') : okReply(plainReply(messages, '林晚'))
+      }
+      expect(await runBatch({ ...deps, chat }, chapterId, 0)).toEqual({ type: 'done' })
+      expect(seen).toEqual([20, 0, 10, 5, 5, 5, 10]) // 后 5 段的参考里有被拒的那段，去掉参考再问一次
+      const messages = await messagesOf(db, chapterId)
+      expect(messages).toHaveLength(20)
+      expect(messages.map((m) => m.kind)).toEqual([...Array(5).fill('narration'), ...Array(15).fill('dialogue')])
+      expect(new Set(messages.slice(5).map((m) => m.speakerId)).size).toBe(1)
+      expect(await db.characters.count()).toBe(2) // 小助手、林晚
+      expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: false })
+    })
+
+    it('拆开问的时候书被删了：不再问，什么都不存', async () => {
+      const { db, chapterId, deps } = await setup(LONG)
+      const { bookId } = (await db.chapters.get(chapterId))!
+      let calls = 0
+      const chat: RunDeps['chat'] = async (_ai, messages) => {
+        if (++calls === 1) return errReply('truncated')
+        await deleteBook(db, bookId)
+        return okReply(plainReply(messages, '林晚'))
+      }
+      expect(await runBatch({ ...deps, chat }, chapterId, 0)).toEqual({ type: 'done' })
+      expect(calls).toBe(2)
+      expect(await db.messages.count()).toBe(0)
+      expect(await db.characters.count()).toBe(0)
+    })
+
+    it('拆开以后连不上：整批停下，什么都不存', async () => {
+      const { db, chapterId, deps } = await setup(LONG, () => errReply('truncated'), (m) => okReply(plainReply(m, '林晚')), () => errReply('network'))
+      expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'stopped', error: { kind: 'network' } })
+      expect(await db.messages.count()).toBe(0)
+      expect(await db.characters.count()).toBe(1)
+    })
   })
 
   it('被拒、小请求也被拒：设置不对，停下', async () => {

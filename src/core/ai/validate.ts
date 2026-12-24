@@ -1,5 +1,5 @@
 import type { Unit } from '../model'
-import type { AiResult } from './protocol'
+import type { AiMessage, AiResult } from './protocol'
 
 /** 整块删掉的小块、一块里面连着删掉的字，都不能超过这个字数 */
 export const MAX_DELETE = 15
@@ -71,6 +71,63 @@ interface Piece {
 
 const ascending = (ids: number[]) => ids.every((id, i) => i === 0 || id > ids[i - 1]!)
 
+/** 改过的文字是不是只删不加（一处最多 15 字）、引号里的话有没有动过；没问题返回 null，有问题返回原因。小块编号要都存在 */
+export function textProblem(byId: Map<number, Unit>, messages: AiMessage[]): string | null {
+  const pieces: Piece[] = []
+  messages.forEach((m, i) => {
+    pieces.push({ msgIndex: i, ids: m.u, text: m.t })
+    if (m.a !== undefined) pieces.push({ msgIndex: i, ids: m.a, text: m.at })
+  })
+  const textOf = (ids: number[]) => ids.map((id) => byId.get(id)!.text).join('')
+  for (const p of pieces) {
+    if (p.text !== undefined && stripPunct(p.text) === '' && stripPunct(textOf(p.ids)) !== '') {
+      return `第 ${p.msgIndex + 1} 条改得只剩标点了`
+    }
+  }
+  const parent = new Map<number, number>()
+  const find = (x: number): number => {
+    const p = parent.get(x)
+    if (p === undefined || p === x) return x
+    const root = find(p)
+    parent.set(x, root)
+    return root
+  }
+  for (const p of pieces) {
+    for (const id of p.ids.slice(1)) {
+      const a = find(p.ids[0]!)
+      const b = find(id)
+      if (a !== b) parent.set(a, b)
+    }
+  }
+  const groups = new Map<number, Piece[]>()
+  for (const p of pieces) {
+    const root = find(p.ids[0]!)
+    groups.set(root, [...(groups.get(root) ?? []), p])
+  }
+  for (const group of groups.values()) {
+    const ids = [...new Set(group.flatMap((p) => p.ids))].sort((a, b) => a - b)
+    group.sort((a, b) => a.msgIndex - b.msgIndex || a.ids[0]! - b.ids[0]!)
+    const original = stripPunct(textOf(ids))
+    const kept = stripPunct(group.map((p) => p.text ?? textOf(p.ids)).join(''))
+    const runs = deletionRuns(original, kept)
+    if (runs === null) return `小块 ${ids.join('、')} 的文字被加了字或换了字`
+    if (runs.some((r) => r > MAX_DELETE)) return `小块 ${ids.join('、')} 一处删掉了超过 ${MAX_DELETE} 个字`
+
+    // 引号里的字一个都不能删（只能改标点）：按顺序在保留下来的文字里找到每个引号块
+    let from = 0
+    for (const id of ids) {
+      const unit = byId.get(id)!
+      if (!unit.quoted) continue
+      const quote = stripPunct(unit.text)
+      const found = kept.indexOf(quote, from)
+      if (found === -1) return `小块 ${id} 是引号里的话，不能删字`
+      from = found + quote.length
+    }
+  }
+
+  return null
+}
+
 /**
  * 检查一批 AI 返回（设计文档 6.4"程序检查"）。
  * units：这一批要输出的小块（不含参考块）；knownNames：已有人物的名字和别名（不含旁白）。
@@ -112,57 +169,6 @@ export function validateResult(units: Unit[], result: AiResult, knownNames: stri
   }
 
   // 4. 文字只删不加
-  const pieces: Piece[] = []
-  result.messages.forEach((m, i) => {
-    pieces.push({ msgIndex: i, ids: m.u, text: m.t })
-    if (m.a !== undefined) pieces.push({ msgIndex: i, ids: m.a, text: m.at })
-  })
-  const textOf = (ids: number[]) => ids.map((id) => byId.get(id)!.text).join('')
-  for (const p of pieces) {
-    if (p.text !== undefined && stripPunct(p.text) === '' && stripPunct(textOf(p.ids)) !== '') {
-      return fail(`第 ${p.msgIndex + 1} 条改得只剩标点了`)
-    }
-  }
-  const parent = new Map<number, number>()
-  const find = (x: number): number => {
-    const p = parent.get(x)
-    if (p === undefined || p === x) return x
-    const root = find(p)
-    parent.set(x, root)
-    return root
-  }
-  for (const p of pieces) {
-    for (const id of p.ids.slice(1)) {
-      const a = find(p.ids[0]!)
-      const b = find(id)
-      if (a !== b) parent.set(a, b)
-    }
-  }
-  const groups = new Map<number, Piece[]>()
-  for (const p of pieces) {
-    const root = find(p.ids[0]!)
-    groups.set(root, [...(groups.get(root) ?? []), p])
-  }
-  for (const group of groups.values()) {
-    const ids = [...new Set(group.flatMap((p) => p.ids))].sort((a, b) => a - b)
-    group.sort((a, b) => a.msgIndex - b.msgIndex || a.ids[0]! - b.ids[0]!)
-    const original = stripPunct(textOf(ids))
-    const kept = stripPunct(group.map((p) => p.text ?? textOf(p.ids)).join(''))
-    const runs = deletionRuns(original, kept)
-    if (runs === null) return fail(`小块 ${ids.join('、')} 的文字被加了字或换了字`)
-    if (runs.some((r) => r > MAX_DELETE)) return fail(`小块 ${ids.join('、')} 一处删掉了超过 ${MAX_DELETE} 个字`)
-
-    // 引号里的字一个都不能删（只能改标点）：按顺序在保留下来的文字里找到每个引号块
-    let from = 0
-    for (const id of ids) {
-      const unit = byId.get(id)!
-      if (!unit.quoted) continue
-      const quote = stripPunct(unit.text)
-      const found = kept.indexOf(quote, from)
-      if (found === -1) return fail(`小块 ${id} 是引号里的话，不能删字`)
-      from = found + quote.length
-    }
-  }
-
-  return { ok: true }
+  const problem = textProblem(byId, result.messages)
+  return problem === null ? { ok: true } : fail(problem)
 }

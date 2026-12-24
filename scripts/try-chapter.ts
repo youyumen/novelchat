@@ -10,8 +10,9 @@ import { basename, join } from 'node:path'
 import { lengthOf, MAX_AI_BATCH_CHARS, splitBatches, unitsOfBatch } from '../src/core/ai/batches'
 import { callChat, DEFAULT_AI, type AiSettings } from '../src/core/ai/chat'
 import { buildRawFallback } from '../src/core/ai/fallback'
-import { interpretReply } from '../src/core/ai/interpret'
+import { mergeCharacters, mergeResult } from '../src/core/ai/merge'
 import { buildUserPrompt, SYSTEM_PROMPT } from '../src/core/ai/prompt'
+import { readReply, recognize, type Ask } from '../src/core/ai/recognize'
 import { prepareImport } from '../src/core/import/prepare'
 import type { CharacterRef, MessageDraft, RawChapter } from '../src/core/model'
 import { insertImages, splitImageUnits } from '../src/core/parse/images'
@@ -54,7 +55,7 @@ interface RawReply {
   attempt: number
   content: string
   tokens: number
-  /** 没通过检查的原因；通过了就没有 */
+  /** 没通过检查的原因（修好了的也写）；通过了就没有 */
   rejected?: string
 }
 
@@ -73,6 +74,7 @@ async function main(): Promise<void> {
   const narrator: CharacterRef = { id: 'narrator', name: '小助手', aliases: [], isNarrator: true }
   const characters: CharacterRef[] = [narrator]
   let nextId = 1
+  const newId = () => `p${nextId++}`
   let totalTokens = 0
   const outDir = join('tests', 'private', 'out')
   mkdirSync(outDir, { recursive: true })
@@ -89,48 +91,46 @@ async function main(): Promise<void> {
       // 插图不交给 AI（和 App 里一样，计划 12）
       const { text: output, images } = splitImageUnits(batchUnits.output)
       const context = splitImageUnits(batchUnits.context).text
-      let messages: MessageDraft[] | null = null
-      /** 上一次没通过检查的原因，重试时告诉 AI（和 App 里一样） */
-      let problem: string | undefined
-      if (lengthOf(output) > MAX_AI_BATCH_CHARS) lines.push(`> 第 ${b + 1} 批超过 ${MAX_AI_BATCH_CHARS} 字，不问 AI`, '')
-      for (let attempt = 1; attempt <= 2 && messages === null && lengthOf(output) <= MAX_AI_BATCH_CHARS; attempt++) {
-        const reply = await callChat(
-          ai,
-          [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: buildUserPrompt(characters, context, output, problem) },
-          ],
-          fetchTransport,
-        )
-        problem = undefined
-        if (!reply.ok) {
-          lines.push(`> 第 ${b + 1} 批第 ${attempt} 次请求失败：${reply.error.kind} ${reply.error.message ?? ''}`, '')
-          continue
-        }
-        tokens += reply.tokens
-        const raw: RawReply = { batch: b, attempt, content: reply.content, tokens: reply.tokens }
-        raws.push(raw)
-        const r = interpretReply(reply.content, output, characters, () => `p${nextId++}`)
-        if (r.ok) {
-          characters.push(...r.output.newCharacters)
-          for (const u of r.output.characterUpdates) {
-            const c = characters.find((x) => x.id === u.id)
-            if (c) {
-            c.name = u.name
-            c.aliases = u.aliases
-          }
-          }
-          messages = r.output.messages
-          if (r.restored.length > 0) lines.push(`> 第 ${b + 1} 批补回了 AI 漏掉的小块 ${r.restored.join('、')}`, '')
-        } else {
-          raw.rejected = r.reason
-          problem = r.reason
-          lines.push(`> 第 ${b + 1} 批第 ${attempt} 次不合格：${r.reason}`, '')
-        }
-      }
-      if (messages === null) {
-        lines.push(`> 第 ${b + 1} 批按原文发`, '')
+      let messages: MessageDraft[] = []
+      if (lengthOf(output) > MAX_AI_BATCH_CHARS) {
+        lines.push(`> 第 ${b + 1} 批超过 ${MAX_AI_BATCH_CHARS} 字，不问 AI`, '')
         messages = buildRawFallback(output, narrator.id)
+      } else if (output.length > 0) {
+        let asked = 0
+        const ask: Ask = async (askContext, askUnits, found, problem) => {
+          const where = `第 ${b + 1} 批第 ${++asked} 次（小块 ${askUnits[0]!.id}–${askUnits[askUnits.length - 1]!.id}）`
+          const cast = [narrator, ...mergeCharacters(found, characters, newId).people]
+          const reply = await callChat(
+            ai,
+            [
+              { role: 'system', content: SYSTEM_PROMPT },
+              { role: 'user', content: buildUserPrompt(cast, askContext, askUnits, problem) },
+            ],
+            fetchTransport,
+          )
+          if (!reply.ok) {
+            lines.push(`> ${where}请求失败：${reply.error.kind} ${reply.error.message ?? ''}`, '')
+            if (reply.error.kind === 'truncated') return { type: 'truncated' }
+            return reply.error.kind === 'rejected' ? { type: 'refused' } : { type: 'stopped', error: reply.error }
+          }
+          tokens += reply.tokens
+          const raw: RawReply = { batch: b, attempt: asked, content: reply.content, tokens: reply.tokens }
+          raws.push(raw)
+          const r = readReply(reply.content, askUnits, cast)
+          if (r.ok && r.reason !== undefined) lines.push(`> ${where}修好了：${r.reason}；按原文补的小块：${r.fixed.join('、') || '没有'}`, '')
+          if (!r.ok) lines.push(`> ${where}用不了：${r.reason}`, '')
+          if (!r.ok || r.reason !== undefined) raw.rejected = r.reason
+          return { type: 'reply', content: reply.content, characters: cast }
+        }
+        const recognized = await recognize(ask, output, context)
+        if (recognized.type === 'stopped') fail(`第 ${b + 1} 批停下了：${recognized.error.kind} ${recognized.error.message ?? ''}`)
+        if (recognized.type === 'ok') {
+          if (recognized.raw) lines.push(`> 第 ${b + 1} 批按原文发`, '')
+          const merged = mergeResult(output, recognized.result, characters, newId)
+          characters.push(...merged.newCharacters)
+          for (const u of merged.characterUpdates) Object.assign(characters.find((c) => c.id === u.id)!, { name: u.name, aliases: u.aliases })
+          messages = merged.messages
+        }
       }
       messages = insertImages(messages, images, narrator.id)
       const nameOf = (id: string | null) => (id === null ? '某人' : (characters.find((c) => c.id === id)?.name ?? '？'))

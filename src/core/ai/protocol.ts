@@ -97,3 +97,50 @@ function parseJson(raw: string): unknown {
   }
   return undefined
 }
+
+/** 对象里写坏了的 t、at（多半是文字里有没转义的英文引号），换成 null */
+const BROKEN_TEXT = /"(t|at)"\s*:\s*"[\s\S]*?"\s*(?=,\s*"(?:u|k|s|a|t|at)"\s*:|\}$)/g
+
+function parseObject(text: string): Record<string, unknown> | null {
+  for (const candidate of [text, text.replace(BROKEN_TEXT, '"$1":null')]) {
+    try {
+      return asRecord(JSON.parse(candidate))
+    } catch {
+      // 试下一种
+    }
+  }
+  return null
+}
+
+/**
+ * parseAiResult 读不了的时候用：一条消息、一个人物一个地读，坏的那条跳过，字段不对的能改就改。
+ * 漏掉的小块由 repair.ts 补。一条消息都读不出来返回 null。
+ */
+export function parseLoose(raw: string): AiResult | null {
+  const characters: AiCharacter[] = []
+  const messages: AiMessage[] = []
+  // 人物和消息里面都没有再套对象
+  for (const [text] of raw.matchAll(/\{[^{}]*\}/g)) {
+    const o = parseObject(text)
+    if (!o) continue
+    if (isText(o.name)) {
+      const aliases = Array.isArray(o.aliases) ? o.aliases.filter(isText) : []
+      characters.push(o.title === true ? { name: o.name, aliases, title: true } : { name: o.name, aliases })
+    }
+    if (!isIds(o.u) || !isKind(o.k)) continue
+    // 括号消息没有说话人：当旁白，文字用原文（改过的多半去掉了人名）
+    if (o.k === 'n' || (o.k === 'm' && !isText(o.s))) {
+      messages.push({ u: o.u, k: 'n', ...(o.k === 'n' && isText(o.t) ? { t: o.t } : {}) })
+      continue
+    }
+    const m: AiMessage = { u: o.u, k: o.k }
+    if (isText(o.s)) m.s = o.s
+    if (isText(o.t)) m.t = o.t
+    if (o.k === 'd' && isIds(o.a)) {
+      m.a = o.a
+      if (isText(o.at)) m.at = o.at
+    }
+    messages.push(m)
+  }
+  return messages.length === 0 ? null : { characters, messages }
+}

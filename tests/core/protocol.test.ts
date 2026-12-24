@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseAiResult } from '../../src/core/ai/protocol'
+import { parseAiResult, parseLoose } from '../../src/core/ai/protocol'
 import { EXAMPLE_RESULT } from './fixtures'
 
 describe('parseAiResult', () => {
@@ -64,5 +64,36 @@ describe('parseAiResult', () => {
   it('值是 null 的字段当成没给', () => {
     const raw = JSON.stringify({ characters: null, messages: [{ u: [1], k: 'd', s: null, a: null, t: null, at: null }] })
     expect(parseAiResult(raw)).toEqual({ ok: true, value: { characters: [], messages: [{ u: [1], k: 'd' }] } })
+  })
+})
+
+describe('parseLoose', () => {
+  it('合格的结果读出来一样', () => {
+    expect(parseLoose(JSON.stringify(EXAMPLE_RESULT))).toEqual(EXAMPLE_RESULT)
+  })
+
+  it('没写完的、坏了的那条跳过，别的留下', () => {
+    const raw = '{"characters":[{"name":"老者","aliases":["老头"],"title":true}],"messages":[{"u":[1],"k":"n"},{"u":[2] "k":"n"},{"u":[3],"k":"d","s":"老者"},{"u":[4],"k":"d","t":"没写'
+    expect(parseLoose(raw)).toEqual({
+      characters: [{ name: '老者', aliases: ['老头'], title: true }],
+      messages: [{ u: [1], k: 'n' }, { u: [3], k: 'd', s: '老者' }],
+    })
+  })
+
+  it('文字里的英文引号没转义：不要这段文字，别的字段留着', () => {
+    expect(parseLoose('{"messages":[{"u":[1],"k":"d","s":"林晚","t":"他说"走吧"。","a":[2],"at":"笑"着"}]}')).toEqual({
+      characters: [],
+      messages: [{ u: [1], k: 'd', s: '林晚', a: [2] }],
+    })
+  })
+
+  it('字段不对的能改就改：多写的 at、a 不要，没有说话人的括号消息当旁白、用原文', () => {
+    const messages = [{ u: [1], k: 'm', s: '保罗', t: '问道', at: '问道' }, { u: [2], k: 'm', t: '笑了' }, { u: [3], k: 'x' }, { u: [], k: 'n' }]
+    expect(parseLoose(JSON.stringify({ messages }))?.messages).toEqual([{ u: [1], k: 'm', s: '保罗', t: '问道' }, { u: [2], k: 'n' }])
+  })
+
+  it('一条都读不出来返回 null', () => {
+    expect(parseLoose('抱歉，我无法处理')).toBeNull()
+    expect(parseLoose('{"characters":[{"name":"林晚"}],"messages":[]}')).toBeNull()
   })
 })
