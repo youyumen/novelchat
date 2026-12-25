@@ -17,7 +17,7 @@ function repair(text: string, messages: AiMessage[], characters: AiResult['chara
   return { messages: r.result.messages, characters: r.result.characters, fixed: r.fixed }
 }
 
-describe('repairResult：漏掉的小块', () => {
+describe('repairResult：漏掉的句子', () => {
   it('漏掉的叙述块按原文补成旁白，放回原来的位置', () => {
     const r = repair('“走吧。”\n第二天。\n“好。”', [say(1), say(3, '林晚')])
     expect(r.fixed).toEqual([2])
@@ -78,9 +78,11 @@ describe('repairResult：文字不对', () => {
     expect(repair('“走吧。”', [{ ...say(1), t: '走啊。' }]).messages).toEqual([say(1)])
   })
 
-  it('只有动作被改坏：只改动作', () => {
-    const r = repair('“走吧。”他笑了笑。', [{ u: [1], k: 'd', s: '陈默', a: [2], at: '大笑' }])
-    expect(r.messages).toEqual([{ u: [1], k: 'd', s: '陈默', a: [2] }])
+  it('同一句写进了两条：留前面那条，后面那条去掉这句，不剩别的就不要', () => {
+    const his = (...u: number[]): AiMessage => ({ u, k: 'm', s: '陈默' })
+    const r = repair('他笑了笑。他站起身来。\n他推开门。', [his(1), his(1, 2), his(2)])
+    expect(r).toMatchObject({ messages: [his(1), his(2)], fixed: [] })
+    expect(r.messages).toHaveLength(2)
   })
 
   it('对白把引号外的长叙述删了：原文放不进气泡，这几块当旁白', () => {

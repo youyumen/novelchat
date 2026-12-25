@@ -22,12 +22,12 @@ describe('readReply', () => {
 
   it('一条不合格：只改那一条，给出原因', () => {
     const bad = structuredClone(EXAMPLE_RESULT)
-    bad.messages[7]!.t = '哭了'
+    bad.messages[9]!.t = '哭了'
     const r = readReply(JSON.stringify(bad), units, [NARRATOR, LINWAN])
     if (!r.ok) throw new Error(r.reason)
     expect(r.reason).toContain('加了字或换了字')
     expect(r.fixed).toEqual([])
-    expect(r.result.messages).toEqual([...EXAMPLE_RESULT.messages.slice(0, 7), { u: [11], k: 'm', s: '陈默' }])
+    expect(r.result.messages).toEqual([...EXAMPLE_RESULT.messages.slice(0, 9), { u: [11], k: 'm', s: '陈默' }])
   })
 
   it('JSON 坏了一处（文字里的英文引号没转义）：别的照用，坏的那条用原文', () => {
@@ -80,7 +80,7 @@ describe('recognize', () => {
   it('错得多：带着原因再问一次', async () => {
     const { ask, calls } = fake((u, n) => (n === 1 ? good(u.slice(10)) : good(u)))
     const r = await recognize(ask, LONG, [])
-    expect(calls.map((c) => c.problem)).toEqual([undefined, { reason: '对白小块 1 被删掉了' }])
+    expect(calls.map((c) => c.problem)).toEqual([undefined, { reason: '第 1 句是引号里的话，被删掉了' }])
     expect(r.type === 'ok' && r.result.messages.every((m) => m.s === '林晚')).toBe(true)
   })
 
@@ -141,6 +141,15 @@ describe('recognize', () => {
   it('全都用不了：整批都是原文', async () => {
     const { ask } = fake(() => '不是 JSON')
     expect(await recognize(ask, LONG, [])).toMatchObject({ type: 'ok', raw: true })
+  })
+
+  it('一开始就超过 8000 字（比如整章只有一段）：不问，直接拆开问', async () => {
+    const long = splitUnits(Array.from({ length: 24 }, (_, i) => `“${String(i).padStart(2, '0')}${'字'.repeat(397)}。”`).join(''))
+    const { ask, calls } = fake((u) => good(u))
+    const r = await recognize(ask, long, [])
+    expect(calls.map((c) => [c.ids[0], c.ids.length])).toEqual([[1, 12], [13, 12]])
+    expect(r).toMatchObject({ type: 'ok', raw: false })
+    expect(r.type === 'ok' && r.result.messages.map((m) => m.u[0])).toEqual(long.map((u) => u.id))
   })
 
   it('拆开以后连不上、书删了：整批停下', async () => {

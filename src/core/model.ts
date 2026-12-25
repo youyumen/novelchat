@@ -11,6 +11,10 @@ export interface Unit {
   open?: string
   /** 引号块的右引号；引号到段尾还没闭合时没有 */
   close?: string
+  /** 只有交给 AI 的一句（parse/pieces.ts）有：引号后面紧跟的标点，比如 说“算了”， 的逗号。当对白时不要，写进叙述里时要带上 */
+  tail?: string
+  /** 只有交给 AI 的一句有：它在原文的哪几个小块里 */
+  units?: number[]
 }
 
 /** 切章节的结果（设计文档 6.1） */

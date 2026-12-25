@@ -12,8 +12,23 @@ describe('splitSentences', () => {
     expect(splitSentences('（他笑了。）她也笑了。他说‘好。’然后走了。')).toEqual(['（他笑了。）', '她也笑了。', '他说‘好。’', '然后走了。'])
   })
 
-  it('直引号跨了好几句也能配对', () => {
-    expect(splitSentences('"走吧。我们快点。"他说。"好。"她点头。')).toEqual(['"走吧。', '我们快点。"', '他说。', '"好。"', '她点头。'])
+  it('引号、括号里面不断开，里面有好几句的也是一句', () => {
+    expect(splitSentences('"走吧。我们快点。"他说。"好。"她点头。')).toEqual(['"走吧。我们快点。"', '他说。', '"好。"', '她点头。'])
+    expect(splitSentences('他写着「你好！我是陈默。」就走了。她（其实没看懂。真的。）点点头。')).toEqual(['他写着「你好！我是陈默。」', '就走了。', '她（其实没看懂。真的。）', '点点头。'])
+  })
+
+  it('引号里说完了一句，后面接着"这种话""之类的"，还是同一句', () => {
+    expect(splitSentences('她总说「没关系的。」这种话。他听腻了。')).toEqual(['她总说「没关系的。」这种话。', '他听腻了。'])
+    expect(splitSentences('他写下「再见。」她看了很久。')).toEqual(['他写下「再见。」', '她看了很久。'])
+  })
+
+  it('左引号、左括号后面没有另一半的，照常断开', () => {
+    expect(splitSentences('他说“走吧。我们快点。')).toEqual(['他说“走吧。', '我们快点。'])
+  })
+
+  it('"……"后面还有字，不算说完；半角句号前面是汉字才算', () => {
+    expect(splitSentences('真……真让人不爽。那个……')).toEqual(['真……真让人不爽。', '那个……'])
+    expect(splitSentences('涨了3.5倍.他笑了.')).toEqual(['涨了3.5倍.', '他笑了.'])
   })
 
   it('直引号只有是后引号时才跟着前一句', () => {
@@ -34,9 +49,18 @@ describe('splitLongNarration', () => {
     expect(splitLongNarration(s30 + s30 + '\n' + s30)).toEqual([s30 + s30, s30])
   })
 
-  it('一句话本身超过 80 字的不拆', () => {
+  it('一句话本身超过 80 字、中间没有可以断的地方，不拆', () => {
     const long = '二'.repeat(100)
     expect(splitLongNarration(long)).toEqual([long])
+    const commas = `${'二'.repeat(50)}，${'三'.repeat(50)}。`
+    expect(splitLongNarration(commas)).toEqual([commas])
+  })
+
+  it('一句话超过 80 字：引号里面的句末、省略号、分号后面也能断', () => {
+    const [a, b] = ['二'.repeat(49), '三'.repeat(49)]
+    expect(splitLongNarration(`（${a}。${b}。）`)).toEqual([`（${a}。`, `${b}。）`])
+    expect(splitLongNarration(`${a}……${b}。`)).toEqual([`${a}……`, `${b}。`])
+    expect(splitLongNarration(`${a}；${b}。`)).toEqual([`${a}；`, `${b}。`])
   })
 
   it('后引号跟着前一句', () => {

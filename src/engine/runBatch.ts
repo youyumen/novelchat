@@ -1,4 +1,4 @@
-import { lengthOf, MAX_AI_BATCH_CHARS, splitBatches, unitsOfBatch } from '../core/ai/batches'
+import { piecesOfBatch, splitBatches, unitsOfBatch } from '../core/ai/batches'
 import { PROBE_MESSAGES, type AiError, type AiSettings, type ChatMessage, type ChatResult } from '../core/ai/chat'
 import { buildRawFallback } from '../core/ai/fallback'
 import { mergeCharacters, mergeResult } from '../core/ai/merge'
@@ -32,17 +32,16 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
   const units = splitUnits(chapter.rawText)
   const spec = splitBatches(units)[batch]
   if (!spec) throw new Error(`第 ${batch} 批不存在`)
-  const batchUnits = unitsOfBatch(units, spec)
   // 插图不交给 AI，存的时候按原文位置插回去，由小助手发（计划 12）
-  const { text: output, images } = splitImageUnits(batchUnits.output)
-  const context = splitImageUnits(batchUnits.context).text
+  const { text, images } = splitImageUnits(unitsOfBatch(units, spec).output)
+  const { output, context } = piecesOfBatch(units, spec)
 
   /** 不问 AI 直接存：按原文发（fallback），或者这一批只有插图 */
   const commitWithoutAi = async (rawFallback: boolean): Promise<RunOutcome> => {
     await serialize(async () => {
       const [narrator] = await loadCharacters(db, chapter.bookId)
       if (!narrator) return false // 书已经删了（解散了群聊）
-      const messages = insertImages(rawFallback ? buildRawFallback(output, narrator.id) : [], images, narrator.id)
+      const messages = insertImages(rawFallback ? buildRawFallback(text, narrator.id) : [], images, narrator.id)
       return commitBatch(
         db,
         chapterId,
@@ -52,11 +51,8 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
     })
     return { type: 'done' }
   }
-  const fallback = () => commitWithoutAi(true)
 
   if (output.length === 0) return commitWithoutAi(false)
-  // 太大的一批（比如整章只有一段）直接按原文发，不硬拆
-  if (lengthOf(output) > MAX_AI_BATCH_CHARS) return fallback()
 
   const ai = activeAi(await getSettings(db))
   /** 记账（计划 7）：群名取现在的，书已经删了就空着 */
@@ -81,7 +77,7 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
     const characters = [...saved.filter((c) => c.isNarrator), ...mergeCharacters(found, saved, newId).people]
     const reply = await chat(ai, [
       { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: buildUserPrompt(characters, askContext, askUnits, problem) },
+      { role: 'user', content: buildUserPrompt(chapter.title, characters, askContext, askUnits, problem) },
     ])
     if (reply.ok) {
       settingsOk = true
@@ -103,7 +99,7 @@ export async function runBatch(deps: RunDeps, chapterId: string, batch: number):
   const recognized = await recognize(ask, output, context)
   if (recognized.type === 'stopped') return recognized
   if (recognized.type === 'gone') return { type: 'done' }
-  if (recognized.raw) return fallback()
+  if (recognized.raw) return commitWithoutAi(true)
   await serialize(async () => {
     // 用存之前重新读出来的人物表：别的批可能刚加了同一个新人物
     const latest = await loadCharacters(db, chapter.bookId)

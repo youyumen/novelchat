@@ -30,7 +30,7 @@ describe('runBatch', () => {
     expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
     expect(calls).toHaveLength(1)
     expect(calls[0]![0]).toEqual({ role: 'system', content: SYSTEM_PROMPT })
-    expect(calls[0]![1]).toEqual({ role: 'user', content: '【人物表】\n（还没有）\n\n【原文】\n[1] 林晚推开门。\n\n[2] “走吧。”' })
+    expect(calls[0]![1]).toEqual({ role: 'user', content: '【章节】\n第一章\n\n【人物表】\n（还没有）\n\n【原文】\n[1] 林晚推开门。\n\n[2] “走吧。”' })
     expect(await kindsAndTexts(db, chapterId)).toEqual([
       ['narration', '林晚推开门。'],
       ['dialogue', '走吧。'],
@@ -197,15 +197,43 @@ describe('runBatch', () => {
     expect(await db.messages.count()).toBe(0)
   })
 
-  it('一批超过 8000 字，不问 AI，按原文发', async () => {
+  it('整章只有一段、超过 8000 字：对半拆开问 AI，不按原文发', async () => {
     const long = '一二三四五六七八。'.repeat(1000)
-    const { db, chapterId, deps, calls } = await setup(`第一章\n${long}`)
+    const reply = (m: ChatMessage[]) =>
+      okReply(JSON.stringify({ characters: [{ name: '林晚', aliases: [] }], messages: outputLines(m).map(({ id }) => ({ u: [id], k: 'm', s: '林晚' })) }))
+    const { db, chapterId, deps, calls } = await setup(`第一章\n${long}`, reply, reply)
     expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
-    expect(calls).toHaveLength(0)
+    expect(calls.map((c) => outputLines(c).length)).toEqual([500, 500])
     const messages = await messagesOf(db, chapterId)
-    expect(messages.length).toBeGreaterThan(1)
     expect(messages.map((m) => m.text).join('')).toBe(long)
-    expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: true })
+    expect(messages.every((m) => m.kind === 'action' && m.text.length <= 80)).toBe(true)
+    expect(await db.chapters.get(chapterId)).toMatchObject({ status: 'done', rawFallback: false })
+  })
+
+  it('一段里好几句：一句一句交给 AI，存下的消息记原文小块的编号', async () => {
+    const reply = () =>
+      okReply(
+        JSON.stringify({
+          characters: [{ name: '林晚', aliases: [] }, { name: '陈默', aliases: [] }],
+          messages: [
+            { u: [1], k: 'n' },
+            { u: [2], k: 'm', s: '林晚' },
+            { u: [3], k: 'm', s: '陈默' },
+            { u: [4], k: 'd', s: '陈默' },
+            { u: [5], k: 'm', s: '陈默' },
+          ],
+        }),
+      )
+    const { db, chapterId, deps, calls } = await setup('第一章\n天黑了。林晚收起伞。陈默推开门。“进来吧。”他招招手。', reply)
+    expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
+    expect(outputLines(calls[0]!).map((l) => l.text)).toEqual(['天黑了。', '林晚收起伞。', '陈默推开门。', '“进来吧。”', '他招招手。'])
+    const messages = await messagesOf(db, chapterId)
+    expect(messages.map((m) => [m.kind, m.text, m.action, m.unitIds])).toEqual([
+      ['narration', '天黑了。', undefined, [1]],
+      ['action', '收起伞。', undefined, [1]],
+      ['action', '推开门。', undefined, [1]],
+      ['dialogue', '进来吧。', '招招手。', [2, 3]],
+    ])
   })
 
   it('等回复的时候书被删了（解散群聊）：不报错，什么都不存', async () => {
@@ -248,7 +276,7 @@ describe('runBatch', () => {
       const text = `林晚推开门。\n${imageLine(0)}\n“走吧。”\n${imageLine(1)}`
       const { db, chapterId, deps, calls, narratorId } = await setupEpub(text, (m) => okReply(plainReply(m, '林晚')))
       expect(await runBatch(deps, chapterId, 0)).toEqual({ type: 'done' })
-      expect(calls[0]![1]!.content).toBe('【人物表】\n（还没有）\n\n【原文】\n[1] 林晚推开门。\n\n[3] “走吧。”')
+      expect(calls[0]![1]!.content).toBe('【章节】\n第一章\n\n【人物表】\n（还没有）\n\n【原文】\n[1] 林晚推开门。\n\n[2] “走吧。”')
       expect(await shown(db, chapterId)).toEqual([
         ['narration', '林晚推开门。'],
         ['image', 0, narratorId],

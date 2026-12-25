@@ -118,27 +118,37 @@ export function unreadBelow(items: TimelineItem[], readMessageId: number | null)
   return there && there.count > 0 ? there : none
 }
 
+/** 用这个小块收尾的消息，按先后 */
+const endingAt = (unitId: number, messages: MessageRow[]): MessageRow[] =>
+  messages.filter((m) => m.unitIds.length > 0 && Math.max(...m.unitIds) === unitId)
+
 /**
- * 读到哪里（设计文档第 5 节）：用原文小块编号记，AI 重新处理后也能找回。
+ * 读到哪里（设计文档第 5 节）：用原文小块编号记，AI 重新处理后也能找回。一段拆成好几条时，再记是第几条。
  * 你发的消息没有小块，用它前面最近一条有小块的消息；前面没有就记 0（这一章开头）。
- * chapterMessages：这一章的消息，按 seq、sub 排好；消息不在里面就返回 0，调用的人要保证它在
+ * chapterMessages：这一章的全部消息（没发出的也要），按 seq、sub 排好；消息不在里面就返回 0，调用的人要保证它在
  */
 export function positionOf(message: MessageRow, chapterMessages: MessageRow[]): ReadPosition {
   for (let i = chapterMessages.findIndex((m) => m.id === message.id); i >= 0; i--) {
     const m = chapterMessages[i]!
-    if (m.unitIds.length > 0) return { chapterId: message.chapterId, unitId: Math.max(...m.unitIds) }
+    if (m.unitIds.length === 0) continue
+    const position: ReadPosition = { chapterId: message.chapterId, unitId: Math.max(...m.unitIds) }
+    if (findPosition(position, chapterMessages) === m.id) return position
+    return { ...position, nth: endingAt(position.unitId, chapterMessages).indexOf(m) }
   }
   return { chapterId: message.chapterId, unitId: 0 }
 }
 
 /**
- * 找回读到的那条消息：用到这个小块、或者在它前面的最后一条；都没有就是这一章第一条。
+ * 找回读到的那条消息：用到这个小块、或者在它前面的最后一条；记了第几条就是那一条。都没有就是这一章第一条。
  * sentMessages：这一章已经发出的消息，按 seq、sub 排好。返回消息的 id；这一章一条都没发出返回 null
  */
 export function findPosition(position: ReadPosition, sentMessages: MessageRow[]): number | null {
-  let found: MessageRow | undefined
-  for (const m of sentMessages) {
-    if (m.unitIds.length > 0 && Math.min(...m.unitIds) <= position.unitId) found = m
+  const same = position.nth === undefined ? [] : endingAt(position.unitId, sentMessages)
+  let found = same[Math.min(position.nth ?? 0, same.length - 1)]
+  if (found === undefined) {
+    for (const m of sentMessages) {
+      if (m.unitIds.length > 0 && Math.min(...m.unitIds) <= position.unitId) found = m
+    }
   }
   return (found ?? sentMessages[0])?.id ?? null
 }

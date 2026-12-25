@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { MIN_SPLIT_CHARS, splitBatches, splitHalf, unitsOfBatch } from '../../src/core/ai/batches'
+import { MIN_SPLIT_CHARS, piecesOfBatch, splitBatches, splitHalf, unitsOfBatch } from '../../src/core/ai/batches'
 import type { Unit } from '../../src/core/model'
+import { OBJECT_MARK } from '../../src/core/import/decode'
+import { splitPieces } from '../../src/core/parse/pieces'
 import { splitUnits } from '../../src/core/parse/units'
 
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
@@ -46,6 +48,15 @@ describe('unitsOfBatch', () => {
   })
 })
 
+describe('piecesOfBatch', () => {
+  it('这一批要交给 AI 的句子和参考的句子，不含插图；编号是整章里的第几句', () => {
+    const units = splitUnits(`天黑了。雨停了。\n${OBJECT_MARK}0\n“走吧。”林晚说。`)
+    const { output, context } = piecesOfBatch(units, { unitIds: [2, 3, 4], contextIds: [1] })
+    expect(context.map((u) => [u.id, u.text])).toEqual([[1, '天黑了。'], [2, '雨停了。']])
+    expect(output.map((u) => [u.id, u.text])).toEqual([[3, '走吧。'], [4, '林晚说。']])
+  })
+})
+
 describe('splitHalf', () => {
   it('在最靠近中间的段落边界拆开，不拆断段落', () => {
     const [a, b] = splitHalf(makeUnits(5, 2, 100))!
@@ -54,8 +65,15 @@ describe('splitHalf', () => {
     expect(splitHalf(long)!.map((half) => half.length)).toEqual([1, 2])
   })
 
-  it('太短、只有一段的不拆', () => {
+  it('只有一段：在一句话说完的地方拆，对白和它后面的提示语不拆开', () => {
+    const filler = `${'字'.repeat(149)}。`
+    const units = splitPieces(splitUnits(`${filler}${filler}“走吧。”林晚说。${filler}${filler}`))
+    const [a, b] = splitHalf(units)!
+    expect([a.map((u) => u.id), b.map((u) => u.id)]).toEqual([[1, 2], [3, 4, 5, 6]])
+  })
+
+  it('太短、只有一句的不拆', () => {
     expect(splitHalf(makeUnits(4, 1, MIN_SPLIT_CHARS / 4 - 1))).toBeNull()
-    expect(splitHalf(makeUnits(1, 3, MIN_SPLIT_CHARS))).toBeNull()
+    expect(splitHalf(makeUnits(1, 1, MIN_SPLIT_CHARS))).toBeNull()
   })
 })

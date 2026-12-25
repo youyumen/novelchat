@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { buildRawFallback } from '../../src/core/ai/fallback'
-import { mergeResult } from '../../src/core/ai/merge'
+import { mergeCharacters, mergeResult } from '../../src/core/ai/merge'
 import type { AiResult } from '../../src/core/ai/protocol'
 import type { CharacterRef } from '../../src/core/model'
+import { splitPieces } from '../../src/core/parse/pieces'
 import { splitUnits } from '../../src/core/parse/units'
 import { EXAMPLE_RESULT, EXAMPLE_TEXT, LINWAN, NARRATOR } from './fixtures'
 
@@ -21,7 +22,7 @@ describe('mergeResult', () => {
     expect(out.characterUpdates).toEqual([])
     expect(out.messages).toEqual([
       { unitIds: [1], kind: 'narration', text: '林晚推开门，屋里一片漆黑。', speakerId: 'n' },
-      { unitIds: [2, 3], kind: 'dialogue', text: '有人吗？', action: '小声问', speakerId: 'c1' },
+      { unitIds: [2, 3], kind: 'dialogue', text: '有人吗？', action: '小声问。', speakerId: 'c1' },
       { unitIds: [4], kind: 'dialogue', text: '走吧，', speakerId: 'c2' },
       { unitIds: [6], kind: 'dialogue', text: '天黑了。', speakerId: 'c2' },
       { unitIds: [7, 8], kind: 'dialogue', text: '怕什么。', action: '笑了笑', speakerId: 'c1' },
@@ -49,11 +50,19 @@ describe('mergeResult', () => {
     expect(mergeResult(splitUnits('“走吧。”'), result, [NARRATOR], idMaker()).messages[0]!.speakerId).toBeNull()
   })
 
-  it('超过 80 字的旁白拆成几条，都记着同一个小块', () => {
+  it('超过 80 字的拆成几条，都记着同一个小块；人物说的话、括号也拆，都是他的', () => {
     const result: AiResult = { characters: [], messages: [{ u: [1], k: 'n' }] }
     const out = mergeResult(splitUnits(s30 + s30 + s30), result, [NARRATOR], idMaker())
     expect(out.messages.map((m) => [m.text, m.unitIds])).toEqual([[s30 + s30, [1]], [s30, [1]]])
     expect(out.messages[0]!.unitIds).not.toBe(out.messages[1]!.unitIds) // 每条有自己的数组
+    const long = splitUnits(`“${s30 + s30 + s30}”\n${s30 + s30 + s30}`)
+    const his: AiResult = { characters: [], messages: [{ u: [1], k: 'd', s: '林晚' }, { u: [2], k: 'm', s: '林晚' }] }
+    expect(mergeResult(long, his, [NARRATOR, LINWAN], idMaker()).messages.map((m) => [m.kind, m.text, m.speakerId])).toEqual([
+      ['dialogue', s30 + s30, 'c1'],
+      ['dialogue', s30, 'c1'],
+      ['action', s30 + s30, 'c1'],
+      ['action', s30, 'c1'],
+    ])
   })
 
   it('引号不是对白时，作为旁白保留原来的引号', () => {
@@ -89,6 +98,41 @@ describe('mergeResult', () => {
     const result: AiResult = { characters: [{ name: '王五', aliases: ['王五', '老王', '老王'] }], messages: [{ u: [1], k: 'd', s: '王五' }] }
     const out = mergeResult(splitUnits('“走吧。”'), result, [NARRATOR], idMaker())
     expect(out.newCharacters).toEqual([{ id: 'c2', name: '王五', aliases: ['老王'], isNarrator: false }])
+  })
+
+  it('代词不当别名（AI 会写"我"是主角的别名）：新写的、以前存下的都不要，换了别人当"我"才不会认错', () => {
+    const hero: CharacterRef = { id: 'c9', name: '鲁迪', aliases: ['小鲁迪', '我'], isNarrator: false }
+    const found = [{ name: '鲁迪', aliases: ['我', '鲁迪乌斯'] }, { name: '塞妮丝', aliases: ['她', '我们'] }]
+    const out = mergeCharacters(found, [NARRATOR, hero], idMaker())
+    expect(out.people.map((c) => [c.name, c.aliases])).toEqual([
+      ['鲁迪', ['小鲁迪', '鲁迪乌斯']],
+      ['塞妮丝', []],
+    ])
+    expect(out.characterUpdates).toEqual([{ id: 'c9', name: '鲁迪', aliases: ['小鲁迪', '鲁迪乌斯'] }])
+  })
+
+  it('外国人的全名换成平时叫的那一截（别名里写着的），全名留作别名；新人物、以前存下的都换', () => {
+    const paul: CharacterRef = { id: 'c9', name: '保罗・格雷拉特', aliases: ['父亲大人', '保罗'], isNarrator: false }
+    const found = [
+      { name: '夏洛克·福尔摩斯', aliases: ['福尔摩斯先生', '福尔摩斯'] },
+      { name: '主角', aliases: ['鲁迪乌斯・格雷拉特', '鲁迪乌斯'] },
+    ]
+    const out = mergeCharacters(found, [NARRATOR, paul], idMaker())
+    expect(out.people.map((c) => [c.name, c.aliases])).toEqual([
+      ['保罗', ['保罗・格雷拉特', '父亲大人']],
+      ['福尔摩斯', ['夏洛克·福尔摩斯', '福尔摩斯先生']],
+      ['鲁迪乌斯', ['鲁迪乌斯・格雷拉特', '主角']],
+    ])
+    expect(out.characterUpdates).toEqual([{ id: 'c9', name: '保罗', aliases: ['保罗・格雷拉特', '父亲大人'] }])
+    // 换过名字以后，写全名的还是他
+    const again = mergeResult(splitUnits('“走吧。”'), { characters: [], messages: [{ u: [1], k: 'd', s: '夏洛克·福尔摩斯' }] }, [NARRATOR, ...out.people], idMaker())
+    expect(again.messages[0]!.speakerId).toBe(out.people[1]!.id)
+    expect(again.characterUpdates).toEqual([])
+  })
+
+  it('全名的哪一截都没人这么叫（别名只有小名），名字不动', () => {
+    const out = mergeCharacters([{ name: '鲁迪乌斯・格雷拉特', aliases: ['鲁迪'] }], [NARRATOR], idMaker())
+    expect(out.people.map((c) => [c.name, c.aliases])).toEqual([['鲁迪乌斯・格雷拉特', ['鲁迪']]])
   })
 
   it('只是称呼和别人的别名一样（大哥、师父），不算同一个人', () => {
@@ -231,23 +275,29 @@ describe('mergeResult', () => {
     expect(mergeResult(units, threeParts, [NARRATOR], idMaker()).messages.map((m) => m.text)).toEqual(['喂喂，这是这个国家的「痛痛飞走」吗？'])
   })
 
-  it('前一条已经说完一句话、不在同一段、中间隔着别的消息，都不拼', () => {
+  it('同一段里挨着的、同一个人的叙述拼成一条（AI 一句给一条）', () => {
+    const units = splitPieces(splitUnits('林晚收起伞。她在门口站了一会儿。雨还在下。\n她敲了敲门。'))
+    const result: AiResult = {
+      characters: [],
+      messages: [{ u: [1], k: 'm', s: '林晚' }, { u: [2], k: 'm', s: '林晚' }, { u: [3], k: 'n' }, { u: [4], k: 'm', s: '林晚' }],
+    }
+    expect(mergeResult(units, result, [NARRATOR, LINWAN], idMaker()).messages).toEqual([
+      { unitIds: [1], kind: 'action', text: '收起伞。在门口站了一会儿。', speakerId: 'c1' }, // 每句开头的名字、代词都去掉
+      { unitIds: [1], kind: 'narration', text: '雨还在下。', speakerId: 'n' },
+      { unitIds: [2], kind: 'action', text: '敲了敲门。', speakerId: 'c1' }, // 换了一段，另起一条
+    ])
+  })
+
+  it('AI 改过文字的、不在同一段的、中间隔着别人的消息，都不拼；引号里的话一句一条', () => {
     const sentences: AiResult = { characters: [], messages: [{ u: [1], k: 'n', t: '他走了。' }, { u: [1], k: 'n', t: '她来了。' }] }
     expect(mergeResult(splitUnits('他走了。她来了。'), sentences, [NARRATOR], idMaker()).messages.map((m) => m.text)).toEqual(['他走了。', '她来了。'])
-    const quoteEnds: AiResult = { characters: [], messages: [{ u: [1, 2], k: 'n' }, { u: [3], k: 'n' }] }
-    expect(mergeResult(splitUnits('他说这叫“正义。”我不信。'), quoteEnds, [NARRATOR], idMaker()).messages).toHaveLength(2)
     const paras: AiResult = { characters: [], messages: [{ u: [1], k: 'n' }, { u: [2], k: 'n' }] }
     expect(mergeResult(splitUnits('他走到\n门口。'), paras, [NARRATOR], idMaker()).messages).toHaveLength(2)
-    const between: AiResult = {
-      characters: [],
-      messages: [
-        { u: [1], k: 'n', t: '他走到门口，' },
-        { u: [1], k: 'm', s: '陈默', t: '笑了笑，' },
-        { u: [1], k: 'n', t: '转身就走' },
-      ],
-    }
-    const out = mergeResult(splitUnits('他走到门口，陈默笑了笑，转身就走'), between, [NARRATOR], idMaker())
-    expect(out.messages.map((m) => m.text)).toEqual(['他走到门口，', '笑了笑，', '转身就走'])
+    const between: AiResult = { characters: [], messages: [{ u: [1], k: 'n' }, { u: [2], k: 'm', s: '林晚' }, { u: [3], k: 'n' }] }
+    const three = splitPieces(splitUnits('天黑了。林晚笑了。雨停了。'))
+    expect(mergeResult(three, between, [NARRATOR, LINWAN], idMaker()).messages.map((m) => m.text)).toEqual(['天黑了。', '笑了。', '雨停了。'])
+    const quotes: AiResult = { characters: [], messages: [{ u: [1], k: 'd', s: '林晚' }, { u: [2], k: 'd', s: '林晚' }] }
+    expect(mergeResult(splitUnits('“走吧。”“天黑了。”'), quotes, [NARRATOR, LINWAN], idMaker()).messages).toHaveLength(2)
   })
 
   it('拼回以后超过 80 字，再按句子拆开', () => {
@@ -262,19 +312,94 @@ describe('mergeResult', () => {
     ])
   })
 
-  it('对白带动作但没给动作文字时，动作用原文', () => {
-    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'd', a: [2] }] }
-    const out = mergeResult(splitUnits('“走吧。”他说。'), result, [NARRATOR], idMaker())
-    expect(out.messages).toEqual([{ unitIds: [1, 2], kind: 'dialogue', text: '走吧。', action: '他说。', speakerId: null }])
-  })
-
   it('动作和括号消息里的引号照原样保留，只有对白不带引号', () => {
     const units = splitUnits('“走吧。”他比了个“OK”的手势。\n他比了个“OK”的手势。')
-    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'd', a: [2, 3, 4] }, { u: [5, 6, 7], k: 'm' }] }
-    const out = mergeResult(units, result, [NARRATOR], idMaker())
+    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'd', s: '林晚' }, { u: [2, 3, 4], k: 'm', s: '林晚' }, { u: [5, 6, 7], k: 'm', s: '林晚' }] }
+    const out = mergeResult(units, result, [NARRATOR, LINWAN], idMaker())
     expect(out.messages.map((m) => [m.text, m.action])).toEqual([
-      ['走吧。', '他比了个“OK”的手势。'],
-      ['他比了个“OK”的手势。', undefined],
+      ['走吧。', '比了个“OK”的手势。'],
+      ['比了个“OK”的手势。', undefined],
+    ])
+  })
+
+  it('存下的是原文小块的编号，不是交给 AI 的那句的编号', () => {
+    const units = splitPieces(splitUnits('天黑了。雨停了。“走吧。”林晚说完，推开门。'))
+    expect(units.map((u) => [u.id, u.units])).toEqual([[1, [1]], [2, [1]], [3, [2]], [4, [3]]])
+    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'n' }, { u: [2], k: 'n' }, { u: [3], k: 'd', s: '林晚' }, { u: [4], k: 'm', s: '林晚' }] }
+    expect(mergeResult(units, result, [NARRATOR, LINWAN], idMaker()).messages.map((m) => [m.unitIds, m.text])).toEqual([[[1], '天黑了。雨停了。'], [[2, 3], '走吧。']])
+  })
+})
+
+describe('动作附在对白后面（程序按固定规则附，不问 AI）', () => {
+  /** 引号里的话是林晚说的，别的句子是 who 的动作；看每条的文字和附带的动作 */
+  const shown = (text: string, who = '林晚') => {
+    const units = splitPieces(splitUnits(text))
+    const messages = units.map((u): AiResult['messages'][number] => (u.quoted ? { u: [u.id], k: 'd', s: '林晚' } : { u: [u.id], k: 'm', s: who }))
+    const chenmo: CharacterRef = { id: 'c9', name: '陈默', aliases: [], isNarrator: false }
+    return mergeResult(units, { characters: [], messages }, [NARRATOR, LINWAN, chenmo], idMaker()).messages.map((m) => (m.action === undefined ? m.text : `${m.text}（${m.action}）`))
+  }
+
+  it('写在话后面的、引出下一句话的（冒号结尾）都附上', () => {
+    expect(shown('“走吧。”她站起身来。')).toEqual(['走吧。（站起身来。）'])
+    expect(shown('林晚笑了笑：“走吧。”')).toEqual(['走吧。（笑了笑）'])
+    expect(shown('林晚笑了笑，“走吧。”')).toEqual(['走吧。（笑了笑）'])
+    expect(shown('“走吧。”她顿了顿，“天黑了。”')).toEqual(['走吧。（顿了顿）', '天黑了。'])
+    expect(shown('“走吧。”她站起身来。她看着门口：“天黑了。”')).toEqual(['走吧。', '天黑了。（站起身来。看着门口）'])
+  })
+
+  it('写在话前面、自己是完整一句的，单独一条', () => {
+    expect(shown('林晚推开门。“走吧。”')).toEqual(['推开门。', '走吧。'])
+  })
+
+  it('一句话只附一个；太长的、别人的、不在同一段的单独一条', () => {
+    expect(shown('林晚笑了笑：“走吧。”她站起身来。')).toEqual(['走吧。（笑了笑）', '站起身来。'])
+    const long = `林晚${'一'.repeat(21)}：`
+    expect(shown(`${long}“走吧。”`)).toEqual(['一'.repeat(21), '走吧。'])
+    expect(shown('“走吧。”陈默站起身来。', '陈默')).toEqual(['走吧。', '站起身来。'])
+    expect(shown('“走吧。”\n林晚站起身来。')).toEqual(['走吧。', '站起身来。'])
+  })
+
+  it('只说明谁在说话的不要，"，说道"也去掉；带描写的留着', () => {
+    expect(shown('“走吧。”林晚说。')).toEqual(['走吧。'])
+    expect(shown('林晚接着问道：“走吗？”')).toEqual(['走吗？'])
+    expect(shown('林晚叹了口气，说道：“走吧。”')).toEqual(['走吧。（叹了口气）'])
+    expect(shown('“走吧。”林晚小声说。')).toEqual(['走吧。（小声说。）'])
+  })
+
+  it('不知道是谁说的话不附', () => {
+    const result: AiResult = { characters: [], messages: [{ u: [1], k: 'd' }, { u: [2], k: 'm', s: '林晚' }] }
+    const out = mergeResult(splitUnits('“走吧。”林晚站起身来。'), result, [NARRATOR, LINWAN], idMaker()).messages
+    expect(out.map((m) => [m.text, m.action])).toEqual([['走吧。', undefined], ['站起身来。', undefined]])
+  })
+
+  it('一句话太长拆成几条：写在话前面的动作跟着第一条，写在后面的跟着最后一条', () => {
+    const speech = `“${s30 + s30 + s30}”`
+    expect(shown(`林晚笑了笑：${speech}`)).toEqual([`${s30 + s30}（笑了笑）`, s30])
+    expect(shown(`${speech}林晚笑了笑。`)).toEqual([s30 + s30, `${s30}（笑了笑。）`])
+  })
+})
+
+describe('第三人称的叙述被 AI 当成他说的话，改成括号消息', () => {
+  const units = splitPieces(splitUnits('林晚眼睛一亮，技能书？她搓了搓手。这可是好东西。天黑了。雨停了。风也停了。'))
+  const all = (k: 'd' | 'm', ...ids: number[]) => ids.map((id) => ({ u: [id], k, s: '林晚' }))
+  const kinds = (list: typeof units, messages: AiResult['messages']) =>
+    mergeResult(list, { characters: [], messages }, [NARRATOR, LINWAN], idMaker()).messages.map((m) => [m.kind, m.text])
+
+  it('写着他自己的名字、开头是"他""她"的改；没写主语的心里话照样是他说的', () => {
+    expect(kinds(units, [...all('d', 1, 2, 3), { u: [4, 5, 6], k: 'n' }])).toEqual([
+      ['action', '眼睛一亮，技能书？搓了搓手。'],
+      ['dialogue', '这可是好东西。'],
+      ['narration', '天黑了。雨停了。风也停了。'],
+    ])
+  })
+
+  it('第一人称里不改："她"可能是别人', () => {
+    const mine = splitPieces(splitUnits('我站在门口。她怎么还不来？我有点急。我看了看表。天黑了。'))
+    expect(kinds(mine, [...all('m', 1), ...all('d', 2, 3), ...all('m', 4), { u: [5], k: 'n' }])).toEqual([
+      ['action', '站在门口。'],
+      ['dialogue', '她怎么还不来？我有点急。'],
+      ['action', '看了看表。'],
+      ['narration', '天黑了。'],
     ])
   })
 })
@@ -300,9 +425,12 @@ describe('括号里开头的人名、心里话里的引号', () => {
 
   it('附在对白后面的动作也一样；AI 改过的文字照用', () => {
     const units = splitUnits('陈默笑了笑：“走吧。”\n陈默点头。')
-    const result: AiResult = { characters: [], messages: [{ u: [2], k: 'd', s: '陈默', a: [1] }, { u: [3], k: 'm', s: '陈默', t: '陈默点头' }] }
+    const result: AiResult = {
+      characters: [],
+      messages: [{ u: [1], k: 'm', s: '陈默' }, { u: [2], k: 'd', s: '陈默' }, { u: [3], k: 'm', s: '陈默', t: '陈默点头' }],
+    }
     const out = mergeResult(units, result, [NARRATOR, chenmo], idMaker()).messages
-    expect(out.map((m) => m.action ?? m.text)).toEqual(['笑了笑：', '陈默点头'])
+    expect(out.map((m) => m.action ?? m.text)).toEqual(['笑了笑', '陈默点头'])
   })
 
   it('心里的话里引用的词留着引号，整条都是引号里的话的不带', () => {

@@ -45,7 +45,7 @@ function splitParagraph(para: string, paraIndex: number, startId: number): Unit[
 /** 小块的文字；withMarks 为 true 时，引号块带上原来的引号（旁白、按原文发时用） */
 export function renderUnit(unit: Unit, withMarks: boolean): string {
   if (!unit.quoted || !withMarks) return unit.text
-  return `${unit.open ?? ''}${unit.text}${unit.close ?? ''}`
+  return `${unit.open ?? ''}${unit.text}${unit.close ?? ''}${unit.tail ?? ''}`
 }
 
 /** 按段分组，保持原来的顺序 */

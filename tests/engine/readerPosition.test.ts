@@ -46,6 +46,28 @@ describe('Reader：阅读位置、新消息', () => {
     expect(reader.chapterList().map((c) => c.current)).toEqual([true, false, false])
   })
 
+  it('一段拆成了好几条：读到第几条就记第几条，只往后走；关掉再打开还停在那一条', async () => {
+    const { db, bookId, chapters, reader, first, settle } = await allSent()
+    for (const m of first) await db.messages.update(m.id, { unitIds: [1] }) // 三条都是同一段里的
+    await reader.close()
+    await reader.open(bookId)
+    await settle()
+    await reader.savePosition(first[0]!.id)
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 1, nth: 0 })
+    expect(reader.unread()).toEqual({ count: 2, lastId: first[2]!.id })
+    await reader.savePosition(first[1]!.id)
+    await reader.savePosition(first[0]!.id) // 往回翻不改
+    expect(reader.positionMessageId()).toBe(first[1]!.id)
+    await reader.close()
+    await reader.open(bookId)
+    await settle()
+    expect(reader.positionMessageId()).toBe(first[1]!.id)
+    await reader.savePosition(first[2]!.id)
+    expect((await db.books.get(bookId))!.readPosition).toEqual({ chapterId: chapters[0]!.id, unitId: 1 })
+    await reader.savePosition(first[1]!.id)
+    expect(reader.positionMessageId()).toBe(first[2]!.id)
+  })
+
   it('读到的是你发的消息：记它前面那条的位置；前面没有就记这一章开头', async () => {
     const { db, bookId, chapters, reader, wait } = await setup(THREE)
     await fillBatch(db, chapters[0]!.id, 0, ['夜深了。', '雨停了。'])

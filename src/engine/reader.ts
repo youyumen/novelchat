@@ -274,7 +274,7 @@ export class Reader {
       const book = this.book
       const found = this.findSent(messageId)
       if (!book || !found) return
-      const position = positionOf(found.message, found.sent)
+      const position = positionOf(found.message, found.all)
       if (book.readPosition && !this.isAfter(position, book.readPosition)) return
       const newChapter = book.readPosition?.chapterId !== position.chapterId
       book.readPosition = position
@@ -444,11 +444,12 @@ export class Reader {
     return this.chapters.find((c) => c.id === chapterId)?.index ?? -1
   }
 
-  /** a 在 b 后面：章节靠后，或者同一章里小块靠后 */
+  /** a 在 b 后面：章节靠后，或者同一章里小块靠后，或者同一个小块里靠后 */
   private isAfter(a: ReadPosition, b: ReadPosition): boolean {
     const ai = this.chapterIndex(a.chapterId)
     const bi = this.chapterIndex(b.chapterId)
-    return ai !== bi ? ai > bi : a.unitId > b.unitId
+    if (ai !== bi) return ai > bi
+    return a.unitId !== b.unitId ? a.unitId > b.unitId : (a.nth ?? Infinity) > (b.nth ?? Infinity)
   }
 
   /**
@@ -841,11 +842,11 @@ export class Reader {
   }
 
   /** 已经发出的消息里按 id 找，连同它那一章已经发出的消息 */
-  private findSent(messageId: number): { message: MessageRow; sent: MessageRow[] } | null {
+  private findSent(messageId: number): { message: MessageRow; all: MessageRow[] } | null {
     for (const c of this.chapters) {
-      const sent = (this.messages.get(c.id) ?? []).slice(0, c.sentCount)
-      const message = sent.find((m) => m.id === messageId)
-      if (message) return { message, sent }
+      const all = this.messages.get(c.id) ?? []
+      const message = all.slice(0, c.sentCount).find((m) => m.id === messageId)
+      if (message) return { message, all }
     }
     return null
   }

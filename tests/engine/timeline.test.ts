@@ -184,6 +184,18 @@ describe('positionOf、findPosition', () => {
     expect(findPosition({ chapterId: 'c1', unitId: 0 }, list)).toBe(list[0]!.id)
     expect(findPosition({ chapterId: 'c1', unitId: 3 }, [])).toBeNull()
   })
+
+  it('一段拆成好几条：读到中间那条时记下是第几条，能找回同一条', () => {
+    expect(positionOf(list[2]!, list)).toEqual({ chapterId: 'c1', unitId: 3, nth: 0 })
+    for (const m of list.filter((x) => x.unitIds.length > 0)) expect(findPosition(positionOf(m, list), list)).toBe(m.id)
+    // 后面的还没发出来，也认得
+    expect(findPosition(positionOf(list[2]!, list), list.slice(0, 3))).toBe(list[2]!.id)
+  })
+
+  it('整章重来以后这一段的条数变少了：取这一段最后一条；这一段没有了，取前面最近的一条', () => {
+    expect(findPosition({ chapterId: 'c1', unitId: 3, nth: 5 }, list)).toBe(list[3]!.id)
+    expect(findPosition({ chapterId: 'c1', unitId: 4, nth: 1 }, list)).toBe(list[3]!.id)
+  })
 })
 
 describe('searchMessages、messagesBy', () => {

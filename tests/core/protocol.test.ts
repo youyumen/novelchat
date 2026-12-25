@@ -47,8 +47,6 @@ describe('parseAiResult', () => {
       { messages: [{ u: [], k: 'n' }] }, // u 是空的
       { messages: [{ u: [1], k: 'x' }] }, // k 不认识
       { messages: [{ u: [1], k: 'm' }] }, // 括号消息没有说话人
-      { messages: [{ u: [1], k: 'n', a: [2] }] }, // a 只能用在对白上
-      { messages: [{ u: [1], k: 'd', at: '笑了笑' }] }, // 有 at 没有 a
       { messages: [{ u: [1.5], k: 'n' }] }, // 编号不是整数
       { characters: [{ aliases: ['小默'] }], messages: [] }, // 人物没有名字
       { characters: [] }, // 没有 messages
@@ -62,7 +60,7 @@ describe('parseAiResult', () => {
   })
 
   it('值是 null 的字段当成没给', () => {
-    const raw = JSON.stringify({ characters: null, messages: [{ u: [1], k: 'd', s: null, a: null, t: null, at: null }] })
+    const raw = JSON.stringify({ characters: null, messages: [{ u: [1], k: 'd', s: null, t: null }] })
     expect(parseAiResult(raw)).toEqual({ ok: true, value: { characters: [], messages: [{ u: [1], k: 'd' }] } })
   })
 })
@@ -81,14 +79,14 @@ describe('parseLoose', () => {
   })
 
   it('文字里的英文引号没转义：不要这段文字，别的字段留着', () => {
-    expect(parseLoose('{"messages":[{"u":[1],"k":"d","s":"林晚","t":"他说"走吧"。","a":[2],"at":"笑"着"}]}')).toEqual({
+    expect(parseLoose('{"messages":[{"u":[1],"k":"d","t":"他说"走吧"。","s":"林晚"},{"u":[2],"k":"m","s":"林晚","t":"笑"着"}]}')).toEqual({
       characters: [],
-      messages: [{ u: [1], k: 'd', s: '林晚', a: [2] }],
+      messages: [{ u: [1], k: 'd', s: '林晚' }, { u: [2], k: 'm', s: '林晚' }],
     })
   })
 
-  it('字段不对的能改就改：多写的 at、a 不要，没有说话人的括号消息当旁白、用原文', () => {
-    const messages = [{ u: [1], k: 'm', s: '保罗', t: '问道', at: '问道' }, { u: [2], k: 'm', t: '笑了' }, { u: [3], k: 'x' }, { u: [], k: 'n' }]
+  it('字段不对的能改就改：多写的不要，没有说话人的括号消息当旁白、用原文', () => {
+    const messages = [{ u: [1], k: 'm', s: '保罗', t: '问道', x: '问道' }, { u: [2], k: 'm', t: '笑了' }, { u: [3], k: 'x' }, { u: [], k: 'n' }]
     expect(parseLoose(JSON.stringify({ messages }))?.messages).toEqual([{ u: [1], k: 'm', s: '保罗', t: '问道' }, { u: [2], k: 'n' }])
   })
 

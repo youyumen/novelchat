@@ -1,5 +1,5 @@
 import type { CharacterRef, Unit } from '../model'
-import { CONTEXT_UNITS, splitHalf } from './batches'
+import { CONTEXT_UNITS, lengthOf, MAX_AI_BATCH_CHARS, splitHalf } from './batches'
 import type { AiError } from './chat'
 import type { Problem } from './prompt'
 import { parseAiResult, parseLoose, type AiCharacter, type AiMessage, type AiResult } from './protocol'
@@ -8,10 +8,10 @@ import { validateResult } from './validate'
 
 /** 一批的结果不好时一共问 AI 几次（需求 AI-05：重试一次） */
 export const CONTENT_ATTEMPTS = 2
-/** 程序按原文补的小块不超过这么多（或者占这一批的 5%），就不用再问一次 */
+/** 程序按原文补的句子不超过这么多（或者占这一批的 5%），就不用再问一次 */
 const FEW_FIXED = 3
 const FEW_FIXED_SHARE = 0.05
-/** 这么多小块以上的一批，留给旁白的占到这么多，算 AI 偷懒，再问一次 */
+/** 这么多句以上的一批，留给旁白的占到这么多，算 AI 偷懒，再问一次 */
 const LAZY_MIN_UNITS = 20
 const LAZY_SHARE = 0.85
 /** 按原文补的超过一半，这个结果不用，对半拆开再问 */
@@ -20,8 +20,8 @@ const BROKEN_SHARE = 0.5
 export type Reading = { ok: true; result: AiResult; fixed: number[]; reason?: string } | { ok: false; reason: string }
 
 /**
- * 读 AI 对一批小块的返回：解析、检查；没通过的只修出错的那几条（repair.ts）。
- * fixed：按原文补上、改成旁白的小块；reason：修之前没通过的原因。整个都没法用才返回 ok: false。
+ * 读 AI 对一批句子的返回：解析、检查；没通过的只修出错的那几条（repair.ts）。
+ * fixed：按原文补上、改成旁白的句子；reason：修之前没通过的原因。整个都没法用才返回 ok: false。
  */
 export function readReply(raw: string, units: Unit[], characters: CharacterRef[]): Reading {
   const knownNames = characters.filter((c) => !c.isNarrator).flatMap((c) => [c.name, ...c.aliases])
@@ -56,13 +56,13 @@ export type Answer =
 export type Ask = (context: Unit[], units: Unit[], found: AiCharacter[], problem?: Problem) => Promise<Answer>
 
 export type Recognized =
-  /** raw：没有一块是 AI 分好的，整批都是原文 */
+  /** raw：没有一句是 AI 分好的，整批都是原文 */
   | { type: 'ok'; result: AiResult; raw: boolean }
   | Extract<Answer, { type: 'stopped' | 'gone' }>
 
 const isNarration = (m: AiMessage) => m.k === 'n'
 const narrationUnits = (result: AiResult) => result.messages.filter(isNarration).flatMap((m) => m.u)
-/** 没放到人物身上的小块数：旁白，和程序补的 */
+/** 没放到人物身上的句子数：旁白，和程序补的 */
 const leftOver = ({ result, fixed }: Extract<Reading, { ok: true }>) => new Set([...narrationUnits(result), ...fixed]).size
 
 /** 这个结果要不要再问一次；要的话返回告诉 AI 的话 */
@@ -76,14 +76,14 @@ function problemOf(reading: Extract<Reading, { ok: true }>, units: Unit[]): Prob
 }
 
 /**
- * 把一批小块变成消息（设计文档 6.4）：问 AI，错的地方程序修。错得多、或者几乎都留给了旁白，再问一次，用放到人物身上多的那次。
- * 还是用不了（读不出来、被截断、内容被拒）就对半拆开分别问，拆到不能再拆的那一小段才按原文发成旁白。
+ * 把一批句子变成消息（设计文档 6.4）：问 AI，错的地方程序修。错得多、或者几乎都留给了旁白，再问一次，用放到人物身上多的那次。
+ * 还是用不了（读不出来、被截断、内容被拒），或者一开始就太长，就对半拆开分别问，拆到不能再拆的那一小段才按原文发成旁白。
  */
 export async function recognize(ask: Ask, units: Unit[], context: Unit[], found: AiCharacter[] = []): Promise<Recognized> {
   const halves = splitHalf(units)
   let best: Extract<Reading, { ok: true }> | undefined
   let problem: Problem | undefined
-  let attempts = 0
+  let attempts = lengthOf(units) > MAX_AI_BATCH_CHARS ? CONTENT_ATTEMPTS : 0 // 太长的不问，直接拆
   while (attempts < CONTENT_ATTEMPTS) {
     const answer = await ask(context, units, found, problem)
     if (answer.type === 'stopped' || answer.type === 'gone') return answer

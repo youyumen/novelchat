@@ -7,9 +7,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { lengthOf, MAX_AI_BATCH_CHARS, splitBatches, unitsOfBatch } from '../src/core/ai/batches'
+import { piecesOfBatch, splitBatches, unitsOfBatch } from '../src/core/ai/batches'
 import { callChat, DEFAULT_AI, type AiSettings } from '../src/core/ai/chat'
-import { buildRawFallback } from '../src/core/ai/fallback'
 import { mergeCharacters, mergeResult } from '../src/core/ai/merge'
 import { buildUserPrompt, SYSTEM_PROMPT } from '../src/core/ai/prompt'
 import { readReply, recognize, type Ask } from '../src/core/ai/recognize'
@@ -87,24 +86,20 @@ async function main(): Promise<void> {
     const batches = splitBatches(units)
 
     for (const [b, spec] of batches.entries()) {
-      const batchUnits = unitsOfBatch(units, spec)
       // 插图不交给 AI（和 App 里一样，计划 12）
-      const { text: output, images } = splitImageUnits(batchUnits.output)
-      const context = splitImageUnits(batchUnits.context).text
+      const { images } = splitImageUnits(unitsOfBatch(units, spec).output)
+      const { output, context } = piecesOfBatch(units, spec)
       let messages: MessageDraft[] = []
-      if (lengthOf(output) > MAX_AI_BATCH_CHARS) {
-        lines.push(`> 第 ${b + 1} 批超过 ${MAX_AI_BATCH_CHARS} 字，不问 AI`, '')
-        messages = buildRawFallback(output, narrator.id)
-      } else if (output.length > 0) {
+      if (output.length > 0) {
         let asked = 0
         const ask: Ask = async (askContext, askUnits, found, problem) => {
-          const where = `第 ${b + 1} 批第 ${++asked} 次（小块 ${askUnits[0]!.id}–${askUnits[askUnits.length - 1]!.id}）`
+          const where = `第 ${b + 1} 批第 ${++asked} 次（第 ${askUnits[0]!.id}–${askUnits[askUnits.length - 1]!.id} 句）`
           const cast = [narrator, ...mergeCharacters(found, characters, newId).people]
           const reply = await callChat(
             ai,
             [
               { role: 'system', content: SYSTEM_PROMPT },
-              { role: 'user', content: buildUserPrompt(cast, askContext, askUnits, problem) },
+              { role: 'user', content: buildUserPrompt(chapter.title, cast, askContext, askUnits, problem) },
             ],
             fetchTransport,
           )
@@ -117,7 +112,7 @@ async function main(): Promise<void> {
           const raw: RawReply = { batch: b, attempt: asked, content: reply.content, tokens: reply.tokens }
           raws.push(raw)
           const r = readReply(reply.content, askUnits, cast)
-          if (r.ok && r.reason !== undefined) lines.push(`> ${where}修好了：${r.reason}；按原文补的小块：${r.fixed.join('、') || '没有'}`, '')
+          if (r.ok && r.reason !== undefined) lines.push(`> ${where}修好了：${r.reason}；按原文补的句子：${r.fixed.join('、') || '没有'}`, '')
           if (!r.ok) lines.push(`> ${where}用不了：${r.reason}`, '')
           if (!r.ok || r.reason !== undefined) raw.rejected = r.reason
           return { type: 'reply', content: reply.content, characters: cast }

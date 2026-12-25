@@ -7,6 +7,8 @@ import type { SendSpeed } from '../core/read/speed'
 export interface ReadPosition {
   chapterId: string
   unitId: number
+  /** 这个小块后面还有别的消息时，读到用它收尾的第几条（从 0 数）。没有就是用到这个小块的最后一条，以前存的都没有 */
+  nth?: number
 }
 
 export interface BookRow {
